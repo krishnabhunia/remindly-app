@@ -1,4 +1,5 @@
 using Remindly.Core;
+using Remindly.Core.Sync;
 
 namespace Remindly.App.Services;
 
@@ -404,6 +405,20 @@ public sealed class AppState
         var copy = Json.Deserialize(Json.Serialize(Data))!;
         copy.ExportedAt = Now;
         File.WriteAllText(path, Json.Serialize(copy));
+    }
+
+    /// <summary>
+    /// Login check: keeps a full copy of this PC's data (never rotated away) and then clears the PC's records
+    /// and its account link. The copy is written and read back first; if that fails nothing is cleared.
+    /// </summary>
+    public string SetAside(string? ownerEmail)
+    {
+        DataStore.Save(Data);
+        var path = DataStore.WriteSetAside(Data, ownerEmail, DateTime.Now);
+        Data = DataStore.Heal(LoginCheck.Cleared(Data), Now);
+        Commit();
+        Log.Info($"Login check: this PC's data was set aside as {Path.GetFileName(path)}");
+        return path;
     }
 
     /// <summary>Merge cloud records without changing Windows-only or local sharing preferences.</summary>

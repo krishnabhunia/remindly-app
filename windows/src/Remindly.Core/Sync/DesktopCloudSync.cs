@@ -12,6 +12,7 @@ public sealed class DesktopCloudSync : IDisposable
     private readonly Func<RemindlyData> _snapshot;
     private readonly Action<RemindlyData> _apply;
     private readonly Func<DateTimeOffset> _now;
+    private readonly Func<string?>? _linkedUid;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, Dictionary<string, CloudDocument>> _cache = new();
     private readonly Dictionary<string, long> _watermarks = new();
@@ -29,8 +30,10 @@ public sealed class DesktopCloudSync : IDisposable
     public event Action? Changed;
 
     public DesktopCloudSync(FirestoreTransport transport, FirebaseAuth auth,
-        Func<RemindlyData> snapshot, Action<RemindlyData> apply, Func<DateTimeOffset>? now = null)
+        Func<RemindlyData> snapshot, Action<RemindlyData> apply, Func<DateTimeOffset>? now = null,
+        Func<string?>? linkedUid = null)
     {
+        _linkedUid = linkedUid;
         _transport = transport;
         _auth = auth;
         _snapshot = snapshot;
@@ -54,6 +57,12 @@ public sealed class DesktopCloudSync : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// The login-check gate (2.22): when a link source is given, this PC's data must be linked to exactly the
+    /// signed-in ID before any cycle runs. Every path into a sync cycle passes through here.
+    /// </summary>
+    public bool LinkedToSignedIn => _linkedUid == null || LoginCheck.MayUpload(_linkedUid(), _auth.Uid);
+
     public void SetEnabled(bool enabled)
     {
         Enabled = enabled;
@@ -61,6 +70,15 @@ public sealed class DesktopCloudSync : IDisposable
         {
             _loopCancel?.Cancel();
             Report(!_auth.IsSignedIn ? CloudStatus.SignedOut : CloudStatus.Paused, 0);
+            return;
+        }
+        if (!LinkedToSignedIn)
+        {
+            // Signed in, but this PC's data belongs to nobody or to another ID: never start the loop.
+            Enabled = false;
+            _loopCancel?.Cancel();
+            Log.Warn("Cloud sync not started: " + LoginCheck.NotLinkedMessage);
+            Report(CloudStatus.Paused, 0);
             return;
         }
         if (_loop is { IsCompleted: false } && _loopCancel?.IsCancellationRequested == false) return;
@@ -86,6 +104,8 @@ public sealed class DesktopCloudSync : IDisposable
 
     internal async Task SyncCycleAsync(bool forceFullRead, CancellationToken ct = default)
     {
+        // The link is checked first so "Sync now" on an unlinked PC says what is actually missing.
+        if (_auth.IsSignedIn && !LinkedToSignedIn) throw new InvalidOperationException(LoginCheck.NotLinkedMessage);
         if (!Enabled || !_auth.IsSignedIn) throw new InvalidOperationException("Sign in and enable cloud sync first.");
         using var session = CancellationTokenSource.CreateLinkedTokenSource(ct, _loopCancel?.Token ?? CancellationToken.None);
         ct = session.Token;
@@ -98,6 +118,8 @@ public sealed class DesktopCloudSync : IDisposable
                 ct.ThrowIfCancellationRequested();
                 if (!Enabled || !_auth.IsSignedIn || uid != _auth.Uid)
                     throw new OperationCanceledException("Cloud account changed during sync.");
+                if (!LinkedToSignedIn)
+                    throw new OperationCanceledException("This PC's data is no longer linked to the signed-in Google ID.");
             }
             CheckSession();
             if (_cachedUserId != uid)
