@@ -1,0 +1,609 @@
+package com.krishna.remindly
+
+import android.content.Context
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import java.io.File
+
+/*
+ * v2.22 — the login check (approved design D2, issue #32).
+ *
+ * After Google confirms who signed in and BEFORE anything is uploaded, Remindly looks at two facts:
+ * whose data is on this phone, and is the Google ID's cloud area empty? It then continues without a
+ * question (cases A, C, E), asks (B, D, F) or uploads nothing because the check could not be done (G).
+ *
+ * The first half of this file is pure (no Android, no Firebase) and unit-tested for every cell of the
+ * table. The second half is the phone-side plumbing: the account link (device prefs, never synced or
+ * backed up), the cloud probe, the set-aside copy and the gate SyncRepo passes before every upload.
+ *
+ * HONESTY: a live sign-in with two real Google IDs cannot be run in the build environment. The
+ * decision table, the gate, the set-aside file and the alarm clean-up are automated; the Google
+ * account chooser and two-ID behaviour are a device checklist.
+ */
+
+/** Whose data is on this phone, compared with the Google ID that just signed in. */
+enum class DeviceData { EMPTY, UNLINKED, SAME_ACCOUNT, OTHER_ACCOUNT }
+
+/** What the signed-in ID's cloud area holds. UNKNOWN = the check could not be done. */
+enum class CloudArea { EMPTY, HAS_DATA, UNKNOWN }
+
+/** The seven outcomes, cases A to G of the approved design. */
+enum class LoginOutcome {
+    START_FRESH,              // A — new account, empty phone: no question
+    ASK_COPY_OR_BLANK,        // B — new account, phone has unlinked data: ask, nothing pre-selected
+    DOWNLOAD,                 // C — existing account, empty phone: no question
+    ASK_MERGE_OR_CLOUD_ONLY,  // D — existing account, phone has unlinked data: ask, merge pre-selected
+    NORMAL_SYNC,              // E — the phone's data already belongs to this ID
+    STOP_OTHER_ACCOUNT,       // F — the phone's data belongs to another ID: keep separate pre-selected
+    CHECK_FAILED              // G — the cloud area could not be read: nothing uploaded
+}
+
+enum class LoginChoice {
+    LINK_ONLY,           // A, C
+    BACKUP_AND_MERGE,    // B "copy in", D "merge both", F "merge"
+    SET_ASIDE_THEN_LINK  // B "start blank", D "account's data only", F "keep separate"
+}
+
+fun classifyDevice(hasData: Boolean, linkedUid: String?, signedInUid: String): DeviceData = when {
+    !linkedUid.isNullOrEmpty() -> if (linkedUid == signedInUid) DeviceData.SAME_ACCOUNT else DeviceData.OTHER_ACCOUNT
+    hasData -> DeviceData.UNLINKED
+    else -> DeviceData.EMPTY
+}
+
+/** The cloud area is only consulted for an empty or unlinked phone; a linked phone never needs it. */
+fun needsCloudCheck(device: DeviceData): Boolean = device == DeviceData.EMPTY || device == DeviceData.UNLINKED
+
+fun decideLogin(device: DeviceData, cloud: CloudArea): LoginOutcome = when {
+    device == DeviceData.SAME_ACCOUNT -> LoginOutcome.NORMAL_SYNC
+    device == DeviceData.OTHER_ACCOUNT -> LoginOutcome.STOP_OTHER_ACCOUNT
+    cloud == CloudArea.UNKNOWN -> LoginOutcome.CHECK_FAILED
+    device == DeviceData.EMPTY -> if (cloud == CloudArea.EMPTY) LoginOutcome.START_FRESH else LoginOutcome.DOWNLOAD
+    else -> if (cloud == CloudArea.EMPTY) LoginOutcome.ASK_COPY_OR_BLANK else LoginOutcome.ASK_MERGE_OR_CLOUD_ONLY
+}
+
+/** The choice that is pre-selected in the sheet; null = the person must pick (case B). */
+fun preselectedChoice(outcome: LoginOutcome): LoginChoice? = when (outcome) {
+    LoginOutcome.START_FRESH, LoginOutcome.DOWNLOAD -> LoginChoice.LINK_ONLY
+    LoginOutcome.ASK_MERGE_OR_CLOUD_ONLY -> LoginChoice.BACKUP_AND_MERGE
+    LoginOutcome.STOP_OTHER_ACCOUNT -> LoginChoice.SET_ASIDE_THEN_LINK
+    else -> null
+}
+
+fun allowedChoices(outcome: LoginOutcome): List<LoginChoice> = when (outcome) {
+    LoginOutcome.START_FRESH, LoginOutcome.DOWNLOAD -> listOf(LoginChoice.LINK_ONLY)
+    LoginOutcome.ASK_COPY_OR_BLANK, LoginOutcome.ASK_MERGE_OR_CLOUD_ONLY, LoginOutcome.STOP_OTHER_ACCOUNT ->
+        listOf(LoginChoice.BACKUP_AND_MERGE, LoginChoice.SET_ASIDE_THEN_LINK)
+    else -> emptyList()
+}
+
+/**
+ * The gate every upload passes: the phone's data must be linked to exactly the signed-in ID. An
+ * unlinked phone, a different ID or a signed-out session never uploads.
+ */
+fun mayUpload(linkedUid: String?, signedInUid: String?): Boolean =
+    !linkedUid.isNullOrEmpty() && !signedInUid.isNullOrEmpty() && linkedUid == signedInUid
+
+/**
+ * Upgrade, once per phone: an install that was already signed in with Cloud sync on before this check
+ * existed is linked to that ID without a question. Returns the uid to link, or null.
+ */
+fun upgradeLink(linkChecked: Boolean, linkedUid: String?, cloudSyncOn: Boolean, signedInUid: String?): String? =
+    if (!linkChecked && linkedUid.isNullOrEmpty() && cloudSyncOn && !signedInUid.isNullOrEmpty()) signedInUid else null
+
+/**
+ * When the account already has data, its settings document (which carries the lists) must win the
+ * first exchange: the phone's own stamp is reset so nothing local is pushed over it. A new account
+ * keeps the phone's stamp, because the phone is the one that creates the document.
+ */
+fun firstSyncSettingsStamp(cloud: CloudArea, localStamp: Long): Long = if (cloud == CloudArea.HAS_DATA) 0L else localStamp
+
+const val SET_ASIDE_PREFIX = "set-aside-"
+
+/** set-aside-<email>-yyyyMMdd-HHmmss.json; the e-mail is reduced to file-safe characters. */
+fun setAsideFileName(ownerEmail: String?, nowMs: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val raw = ownerEmail?.trim()?.lowercase(java.util.Locale.US).takeUnless { it.isNullOrEmpty() } ?: "no-account"
+    val owner = buildString {
+        for (ch in raw) append(
+            when {
+                ch in 'a'..'z' || ch in '0'..'9' || ch == '.' || ch == '-' || ch == '_' -> ch
+                ch == '@' -> '_'
+                else -> '-'
+            }
+        )
+    }.take(60)
+    val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", java.util.Locale.US)
+        .format(java.time.Instant.ofEpochMilli(nowMs).atZone(zone))
+    return "$SET_ASIDE_PREFIX$owner-$stamp.json"
+}
+
+fun isSetAsideFile(name: String): Boolean = name.startsWith(SET_ASIDE_PREFIX) && name.endsWith(".json")
+
+/** "f…d@gmail.com": enough to recognise an address in Error Logs without recording it in full. */
+fun shortEmail(email: String?): String {
+    if (email.isNullOrBlank()) return "(no e-mail)"
+    val at = email.indexOf('@')
+    if (at <= 0) return "…"
+    val name = email.substring(0, at)
+    val short = if (name.length <= 2) name.take(1) + "…" else name.take(1) + "…" + name.takeLast(1)
+    return short + email.substring(at)
+}
+
+/** Everything a set-aside copy holds: every record the phone clears, catalogue included. */
+data class SetAsideBlob(
+    val kind: String = "remindly-set-aside",
+    val version: Int = 1,
+    val ownerEmail: String? = null,
+    val createdAt: Long = 0L,
+    val items: List<Item> = emptyList(),
+    val calls: List<CallReminder> = emptyList(),
+    val places: List<GeoPlace> = emptyList(),
+    val shops: List<Shop> = emptyList(),
+    val cities: List<City> = emptyList(),
+    val chains: List<Chain> = emptyList(),
+    val products: List<Product> = emptyList(),
+    val productLinks: List<ProductLink> = emptyList(),
+    val tasksGroups: List<String> = emptyList(),
+    val shopGroups: List<String> = emptyList(),
+    val learnTopics: List<String> = emptyList(),
+    val shopLists: List<ShopList> = emptyList(),
+    val taskLists: List<TaskList> = emptyList()
+)
+
+/** Any record at all counts, tombstones included: an upload must never happen by assumption. */
+fun blobHasData(b: SetAsideBlob): Boolean =
+    b.items.isNotEmpty() || b.calls.isNotEmpty() || b.places.isNotEmpty() || b.shops.isNotEmpty() ||
+        b.cities.isNotEmpty() || b.chains.isNotEmpty() || b.products.isNotEmpty() || b.productLinks.isNotEmpty() ||
+        b.shopLists.isNotEmpty() || b.taskLists.isNotEmpty()
+
+/** "42 items, 6 call reminders and 3 lists" for the sheet, counting what is live. */
+fun countsText(b: SetAsideBlob): String {
+    val items = b.items.count { it.deletedAt == null }
+    val calls = b.calls.count { it.deletedAt == null }
+    val lists = b.shopLists.count { it.deletedAt == null } + b.taskLists.count { it.deletedAt == null }
+    fun n(count: Int, one: String, many: String) = "$count ${if (count == 1) one else many}"
+    return "${n(items, "item", "items")}, ${n(calls, "call reminder", "call reminders")} and ${n(lists, "list", "lists")}"
+}
+
+/** Latest-wins merge by id for restoring a set-aside copy; nothing existing is removed. */
+fun <T> mergeLatest(current: List<T>, incoming: List<T>, id: (T) -> Long, stamp: (T) -> Long): List<T> {
+    val out = LinkedHashMap<Long, T>()
+    current.forEach { out[id(it)] = it }
+    incoming.forEach { inc ->
+        val ex = out[id(inc)]
+        if (ex == null || stamp(inc) >= stamp(ex)) out[id(inc)] = inc
+    }
+    return out.values.toList()
+}
+
+// ------------------------------------------------------------------------------------------------
+// Phone-side plumbing
+// ------------------------------------------------------------------------------------------------
+
+/** What a check found, kept for the sheet. */
+data class LoginCheckResult(
+    val outcome: LoginOutcome,
+    val device: DeviceData,
+    val cloud: CloudArea,
+    val email: String?,
+    val ownerEmail: String?,
+    val counts: String
+)
+
+object LoginGate {
+    private const val PREFS = "remindly_device"          // device-only: never synced, never in a backup
+    private const val K_UID = "linkedUid"
+    private const val K_EMAIL = "linkedEmail"
+    private const val K_CHECKED = "linkChecked"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** The sheet (B, D, F, G) is shown while this is non-null. */
+    val pending = MutableStateFlow<LoginCheckResult?>(null)
+    val busy = MutableStateFlow(false)
+    /** A one-line message for cases that need no question (A, C) and for results of a choice. */
+    val notice = MutableStateFlow<String?>(null)
+    /** True while sync is waiting for the account to be checked (Settings shows "Check this account"). */
+    val waiting = MutableStateFlow(false)
+    /** Counts sign-outs done from the failed-check sheet, so an open Settings page can follow. */
+    val signedOut = MutableStateFlow(0)
+
+    @Volatile private var autoCheckedFor: String? = null
+    /** Set by a set-aside so the message of the check that follows still says where the data went. */
+    @Volatile private var justSetAside = false
+
+    /** What [finish] did: linked and syncing, nothing done, or the phone changed and must be checked again. */
+    internal enum class Done { LINKED, NOTHING, RECHECK }
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun linkedUid(context: Context): String? =
+        runCatching { prefs(context).getString(K_UID, null)?.takeIf { it.isNotEmpty() } }.getOrNull()
+
+    fun linkedEmail(context: Context): String? =
+        runCatching { prefs(context).getString(K_EMAIL, null)?.takeIf { it.isNotEmpty() } }.getOrNull()
+
+    fun linkChecked(context: Context): Boolean = runCatching { prefs(context).getBoolean(K_CHECKED, false) }.getOrDefault(false)
+
+    fun link(context: Context, uid: String?, email: String?) {
+        runCatching {
+            prefs(context).edit().apply {
+                if (uid.isNullOrEmpty()) { remove(K_UID); remove(K_EMAIL) } else { putString(K_UID, uid); putString(K_EMAIL, email ?: "") }
+                putBoolean(K_CHECKED, true)
+            }.commit()
+        }.onFailure { Logger.e(context, "LOGIN", it, "account link could not be saved; sync stays off") }
+        if (!uid.isNullOrEmpty()) waiting.value = false
+    }
+
+    private fun currentUid(): String? = SyncAuth.current()
+    private fun currentEmail(context: Context): String? = SyncAuth.currentEmail(context)
+
+    /** The cloud probe; tests replace it (there is no Firestore in unit tests). */
+    @Volatile internal var probe: suspend (Context, String) -> CloudArea = ::probeCloud
+
+    /**
+     * Once per phone, at app start and before sync may start: a phone that was already signed in with
+     * Cloud sync on is linked to that ID silently. Marking the link "checked" here is what stops a
+     * LATER first sign-in (with the sync switch still on) from being mistaken for an upgrade.
+     */
+    fun applyUpgradeLink(context: Context) {
+        runCatching {
+            if (linkChecked(context)) return
+            val on = runCatching { SettingsStore.s.value.cloudSync }.getOrDefault(false)
+            val uid = upgradeLink(false, linkedUid(context), on, currentUid())
+            if (uid != null) {
+                link(context, uid, currentEmail(context))
+                Logger.e(context, "LOGIN", null, "this phone was already syncing; linked to ${shortEmail(currentEmail(context))}")
+            } else prefs(context).edit().putBoolean(K_CHECKED, true).commit()
+        }.onFailure { Logger.e(context, "LOGIN", it, "upgrade link failed; sync stays off until the account is checked") }
+    }
+
+    /** The gate. False = nothing may be uploaded or downloaded for this uid yet. */
+    fun allows(context: Context, uid: String?): Boolean = mayUpload(linkedUid(context), uid)
+
+    /** Called by SyncRepo when the gate refused: run the check by itself, once per sign-in. */
+    fun onBlocked(context: Context, uid: String) {
+        waiting.value = true
+        if (autoCheckedFor == uid) return
+        autoCheckedFor = uid
+        runCheck(context)
+    }
+
+    fun snapshot(ownerEmail: String? = null, now: Long = System.currentTimeMillis()): SetAsideBlob {
+        val s = SettingsStore.s.value
+        return SetAsideBlob(
+            ownerEmail = ownerEmail, createdAt = now,
+            items = ItemStore.items.value, calls = CallStore.calls.value, places = PlaceStore.places.value,
+            shops = ShopStore.shops.value, cities = CityStore.cities.value, chains = ChainStore.chains.value,
+            products = ProductStore.products.value, productLinks = ProductStore.links.value,
+            tasksGroups = s.tasksGroups, shopGroups = s.shopGroups, learnTopics = s.learnTopics,
+            shopLists = s.shopLists, taskLists = s.taskLists
+        )
+    }
+
+    fun deviceHasData(): Boolean = blobHasData(snapshot())
+
+    /**
+     * Is the ID's cloud area empty? Server reads only (never the offline cache, which would call an
+     * unread account "empty"). Any failure or a slow network answers UNKNOWN, so nothing is uploaded.
+     */
+    suspend fun probeCloud(context: Context, uid: String): CloudArea = runCatching {
+        withTimeout(20_000) {
+            val root = FirebaseFirestore.getInstance().collection("users").document(uid)
+            if (root.collection("settings").document("app").get(Source.SERVER).await().exists()) return@withTimeout CloudArea.HAS_DATA
+            for (name in listOf("items", "calls", "places", "shops")) {
+                if (!root.collection(name).limit(1).get(Source.SERVER).await().isEmpty) return@withTimeout CloudArea.HAS_DATA
+            }
+            CloudArea.EMPTY
+        }
+    }.getOrElse {
+        Logger.e(context, "LOGIN", it, "the cloud area could not be read; nothing is uploaded")
+        CloudArea.UNKNOWN
+    }
+
+    /** Runs the check. A and C continue by themselves; B, D, F and G open the sheet. */
+    fun runCheck(context: Context) {
+        val app = context.applicationContext
+        val uid = currentUid() ?: return
+        if (busy.value) return
+        busy.value = true
+        scope.launch {
+            var recheck = false
+            try {
+                val device = classifyDevice(deviceHasData(), linkedUid(app), uid)
+                val cloud = if (needsCloudCheck(device)) probe(app, uid) else CloudArea.UNKNOWN
+                if (currentUid() != uid) return@launch          // the session changed while the check ran
+                val outcome = decideLogin(device, cloud)
+                val result = LoginCheckResult(outcome, device, cloud, currentEmail(app), linkedEmail(app), countsText(snapshot()))
+                Logger.e(app, "LOGIN", null, "check for ${shortEmail(result.email)}: device=$device cloud=$cloud outcome=$outcome")
+                when (outcome) {
+                    LoginOutcome.NORMAL_SYNC -> { waiting.value = false; SyncRepo.startIfEnabled(app) }
+                    LoginOutcome.START_FRESH, LoginOutcome.DOWNLOAD -> recheck = finish(app, result, LoginChoice.LINK_ONLY) == Done.RECHECK
+                    else -> pending.value = result
+                }
+            } catch (t: Throwable) {
+                Logger.e(app, "LOGIN", t, "login check failed; nothing was uploaded")
+                pending.value = LoginCheckResult(LoginOutcome.CHECK_FAILED, DeviceData.EMPTY, CloudArea.UNKNOWN, currentEmail(app), null, "")
+            } finally { busy.value = false }
+            if (recheck) recheckNow(app)
+        }
+    }
+
+    /** The phone's state changed under a check (or was just set aside): let the gate start a fresh one. */
+    private fun recheckNow(context: Context) {
+        autoCheckedFor = null
+        runCatching { SyncRepo.startIfEnabled(context) }
+            .onFailure { Logger.e(context, "LOGIN", it, "the follow-up check could not start; sync stays off") }
+    }
+
+    /** The person's choice in the sheet. */
+    fun choose(context: Context, check: LoginCheckResult, choice: LoginChoice) {
+        val app = context.applicationContext
+        if (busy.value) return
+        busy.value = true
+        scope.launch {
+            var recheck = false
+            try {
+                var result = check
+                // F "merge" was decided without reading the cloud: read it now, so the account's own
+                // settings can win the first exchange. No answer = nothing is uploaded.
+                if (choice == LoginChoice.BACKUP_AND_MERGE && result.cloud == CloudArea.UNKNOWN) {
+                    val uid = currentUid() ?: return@launch
+                    val cloud = probe(app, uid)
+                    if (cloud == CloudArea.UNKNOWN) {
+                        pending.value = result.copy(outcome = LoginOutcome.CHECK_FAILED)
+                        return@launch
+                    }
+                    result = result.copy(cloud = cloud)
+                }
+                recheck = finish(app, result, choice) == Done.RECHECK
+            } catch (t: Throwable) {
+                Logger.e(app, "LOGIN", t, "the chosen step could not be completed; sync stays off")
+                notice.value = "Cloud sync was not started: ${t.message ?: "unexpected error"}"
+            } finally { busy.value = false }
+            if (recheck) recheckNow(app)
+        }
+    }
+
+    /**
+     * Carries out a choice. NOTHING (and no upload) when the choice is not offered for the outcome or
+     * the backup / set-aside copy could not be written; RECHECK when the phone's state is no longer the
+     * one the check looked at, or was just set aside; LINKED when the phone now belongs to the ID.
+     */
+    internal fun finish(context: Context, check: LoginCheckResult, choice: LoginChoice): Done {
+        val uid = currentUid()
+        if (uid == null || choice !in allowedChoices(check.outcome)) { pending.value = null; return Done.NOTHING }
+        if (classifyDevice(deviceHasData(), linkedUid(context), uid) != check.device) {
+            // Only valid for the state it looked at: check again instead of acting on stale facts.
+            pending.value = null
+            return Done.RECHECK
+        }
+        when (choice) {
+            LoginChoice.SET_ASIDE_THEN_LINK -> {
+                val owner = if (check.device == DeviceData.OTHER_ACCOUNT) check.ownerEmail else null
+                val file = SetAside.write(context, snapshot(owner))
+                if (file == null) {
+                    notice.value = "The set-aside copy could not be written, so nothing was changed."
+                    return Done.NOTHING
+                }
+                SetAside.clearDevice(context)
+                link(context, null, null)
+                pending.value = null
+                justSetAside = true
+                notice.value = SET_ASIDE_NOTE
+                // The phone is now empty and unlinked: the same check decides A (new) or C (existing).
+                return Done.RECHECK
+            }
+            LoginChoice.BACKUP_AND_MERGE -> {
+                val name = "pre-cloud-sync-" + setAsideFileName(null, System.currentTimeMillis()).removePrefix(SET_ASIDE_PREFIX + "no-account-")
+                if (!Backup.writeNamedBackup(context, name, Backup.exportDataJson())) {
+                    notice.value = "The backup could not be written, so nothing was uploaded."
+                    return Done.NOTHING
+                }
+            }
+            LoginChoice.LINK_ONLY -> Unit
+        }
+        // The account already has data: its settings (and the lists they carry) win the first exchange.
+        SyncRepo.primeFirstSync(firstSyncSettingsStamp(check.cloud, SettingsStore.s.value.settingsUpdatedAt))
+        link(context, uid, currentEmail(context))
+        pending.value = null
+        val line = when (check.outcome) {
+            LoginOutcome.START_FRESH -> "New account. Starting fresh; sync is on."
+            LoginOutcome.DOWNLOAD -> "Found your data. Downloading it to this phone."
+            else -> "Backup saved. Cloud sync is on."
+        }
+        notice.value = if (justSetAside) "$line $SET_ASIDE_NOTE" else line
+        justSetAside = false
+        Logger.e(context, "LOGIN", null, "this phone is now linked to ${shortEmail(currentEmail(context))} ($choice)")
+        runCatching { SyncRepo.startIfEnabled(context) }
+            .onFailure { Logger.e(context, "LOGIN", it, "sync could not start after linking") }
+        return Done.LINKED
+    }
+
+    const val SET_ASIDE_NOTE = "This phone's earlier data was set aside; find it in Settings → Backup & Restore."
+
+    /** "Cancel" in B, D, F: Cloud sync is switched off; the Google sign-in (PIN recovery, calendar) stays. */
+    fun cancel(context: Context) {
+        pending.value = null
+        runCatching {
+            SettingsStore.update { it.copy(cloudSync = false) }
+            SyncRepo.stop()
+        }.onFailure { Logger.e(context, "LOGIN", it, "could not switch Cloud sync off after a cancelled check") }
+        waiting.value = false
+        notice.value = "Cloud sync is off. Nothing was uploaded and this phone's data was not changed."
+    }
+
+    /** "Sign out" in G. */
+    fun signOut(context: Context) {
+        pending.value = null
+        runCatching { SyncAuth.signOut(context); GoogleSync.signOut(context) }
+            .onFailure { Logger.e(context, "LOGIN", it, "sign-out after a failed check failed") }
+        waiting.value = false
+        autoCheckedFor = null
+        signedOut.value = signedOut.value + 1
+        notice.value = "Signed out. Nothing was uploaded."
+    }
+
+    /** "Try again" in G and "Check this account" in Settings. */
+    fun retry(context: Context) {
+        pending.value = null
+        autoCheckedFor = currentUid()
+        runCheck(context)
+    }
+
+    /** Sheet dismissed without a choice: nothing changes, sync keeps waiting. */
+    fun later() { pending.value = null }
+
+    /** Signing out ends any open question; the link stays, because the data still belongs to that ID. */
+    fun onSignedOut() {
+        pending.value = null
+        waiting.value = false
+        autoCheckedFor = null
+    }
+
+    /** Tests only. */
+    internal fun resetForTest(context: Context) {
+        prefs(context).edit().remove(K_UID).remove(K_EMAIL).remove(K_CHECKED).commit()
+        pending.value = null; busy.value = false; notice.value = null; waiting.value = false; autoCheckedFor = null
+        justSetAside = false
+        probe = ::probeCloud
+    }
+}
+
+/**
+ * The set-aside copy: a full snapshot of what the phone clears, kept until the person deletes it. The
+ * app-private file is the one Settings lists and restores; a second copy in Documents/Remindly (the
+ * same place as the daily backups) is best effort. Neither name matches the daily "remindly-data-"
+ * pattern, so the keep-newest-7 clean-up never removes them.
+ */
+object SetAside {
+    fun dir(context: Context): File = File(context.applicationContext.filesDir, "set-aside")
+
+    fun files(context: Context): List<File> = runCatching {
+        dir(context).listFiles { f -> isSetAsideFile(f.name) }?.sortedByDescending { it.lastModified() } ?: emptyList()
+    }.getOrElse { Logger.e(context, "LOGIN", it, "set-aside copies could not be listed"); emptyList() }
+
+    fun parse(json: String): SetAsideBlob? = runCatching {
+        val b = gson.fromJson(json, SetAsideBlob::class.java) ?: return@runCatching null
+        if (b.kind != "remindly-set-aside") return@runCatching null
+        @Suppress("USELESS_ELVIS")   // Gson leaves absent lists null
+        b.copy(
+            items = (b.items ?: emptyList()).map(::healItem),
+            calls = (b.calls ?: emptyList()).map(::healCall),
+            places = (b.places ?: emptyList()).map(::healPlace),
+            shops = (b.shops ?: emptyList()).map(::healShop),
+            cities = (b.cities ?: emptyList()).map(::healCity),
+            chains = (b.chains ?: emptyList()).map(::healChain),
+            products = (b.products ?: emptyList()).map(::healProduct),
+            productLinks = (b.productLinks ?: emptyList()).map(::healLink),
+            tasksGroups = b.tasksGroups ?: emptyList(),
+            shopGroups = b.shopGroups ?: emptyList(),
+            learnTopics = b.learnTopics ?: emptyList(),
+            shopLists = (b.shopLists ?: emptyList()).map(::healShopList),
+            taskLists = (b.taskLists ?: emptyList()).mapNotNull { runCatching { healTaskList(it) }.getOrNull() }
+        )
+    }.getOrNull()
+
+    /** Writes the copy and reads it back. Null = it could not be written or verified; clear nothing. */
+    fun write(context: Context, blob: SetAsideBlob): File? = runCatching {
+        val folder = dir(context).apply { mkdirs() }
+        var name = setAsideFileName(blob.ownerEmail, blob.createdAt)
+        var n = 2
+        while (File(folder, name).exists()) name = setAsideFileName(blob.ownerEmail, blob.createdAt).removeSuffix(".json") + "-${n++}.json"
+        val json = gson.toJson(blob)
+        val tmp = File(folder, "$name.tmp")
+        tmp.writeText(json)
+        val file = File(folder, name)
+        if (!tmp.renameTo(file)) { tmp.delete(); error("rename failed") }
+        val back = parse(file.readText())
+        if (back == null || back.items.size != blob.items.size || back.calls.size != blob.calls.size ||
+            back.shops.size != blob.shops.size || back.places.size != blob.places.size) {
+            file.delete()
+            error("read-back did not match")
+        }
+        // Best effort: a copy beside the daily backups, in the standard data format the Import screen reads.
+        runCatching {
+            Backup.writeNamedBackup(
+                context, name,
+                gson.toJson(
+                    Backup.DataBlob(
+                        items = blob.items, calls = blob.calls, places = blob.places,
+                        tasksGroups = blob.tasksGroups, shopGroups = blob.shopGroups, learnTopics = blob.learnTopics,
+                        shopLists = blob.shopLists, taskLists = blob.taskLists
+                    )
+                )
+            )
+        }
+        Logger.e(context, "LOGIN", null, "this phone's data was set aside as $name")
+        file
+    }.getOrElse { Logger.e(context, "LOGIN", it, "the set-aside copy could not be written; nothing was cleared"); null }
+
+    /**
+     * Clears every record on the phone after the copy is safe. Alarms of the removed records are
+     * cancelled first (every armed type, the same lists delete uses), geofences are re-registered from
+     * the now-empty stores, and calendar events Remindly wrote are removed. Preferences stay.
+     */
+    fun clearDevice(context: Context) {
+        val items = ItemStore.items.value
+        val calls = CallStore.calls.value
+        runCatching {
+            items.forEach { AlarmScheduler.cancelForItem(context, it.id); Engine.cancelPending(it.id) }
+            calls.forEach { AlarmScheduler.cancelForCall(context, it.id) }
+            ShopStore.shops.value.forEach { AlarmScheduler.cancelShopArrive(context, it.id) }
+            SettingsStore.s.value.shopLists.forEach { AlarmScheduler.cancelShoppingDay(context, it.id) }
+        }.onFailure { Logger.e(context, "LOGIN", it, "some alarms of set-aside data could not be cancelled") }
+        runCatching {
+            items.forEach { CalSync.removeItem(context, it) }
+            calls.forEach { CalSync.removeCall(context, it) }
+        }.onFailure { Logger.e(context, "LOGIN", it, "calendar events of set-aside data could not be removed") }
+        ItemStore.replaceAll(emptyList())
+        CallStore.replaceAll(emptyList())
+        PlaceStore.replaceAll(emptyList())
+        ShopStore.replaceAll(emptyList())
+        CityStore.replaceAll(emptyList())
+        ChainStore.replaceAll(emptyList())
+        ProductStore.replaceAll(emptyList(), emptyList())
+        SettingsStore.update {
+            it.copy(tasksGroups = emptyList(), shopGroups = emptyList(), learnTopics = emptyList(), shopLists = emptyList(), taskLists = emptyList())
+        }
+        runCatching {
+            AlarmScheduler.rescheduleAll(context)
+            Geofencer.registerAll(context)
+        }.onFailure { Logger.e(context, "LOGIN", it, "alarms or geofences could not be refreshed after a set-aside") }
+        runCatching { RemindlyWidget.refresh(context); TodayWidget.refresh(context) }
+    }
+
+    /** Brings a copy back by merging (latest wins per id); nothing on the phone is removed. */
+    fun restore(context: Context, file: File): SetAsideBlob? {
+        val blob = runCatching { parse(file.readText()) }.getOrNull()
+        if (blob == null) { Logger.e(context, "LOGIN", null, "set-aside copy ${file.name} could not be read; left untouched"); return null }
+        return runCatching {
+            Backup.mergeData(
+                context,
+                Backup.DataBlob(
+                    items = blob.items, calls = blob.calls, places = blob.places,
+                    tasksGroups = blob.tasksGroups, shopGroups = blob.shopGroups, learnTopics = blob.learnTopics,
+                    shopLists = blob.shopLists, taskLists = blob.taskLists
+                )
+            )
+            ShopStore.replaceAll(mergeLatest(ShopStore.shops.value, blob.shops, { it.id }, { it.updatedAt }))
+            CityStore.replaceAll(mergeLatest(CityStore.cities.value, blob.cities, { it.id }, { it.updatedAt }))
+            ChainStore.replaceAll(mergeLatest(ChainStore.chains.value, blob.chains, { it.id }, { it.updatedAt }))
+            val links = (ProductStore.links.value + blob.productLinks).associateBy { it.productId to it.shopId }.values.toList()
+            ProductStore.replaceAll(mergeLatest(ProductStore.products.value, blob.products, { it.id }, { it.updatedAt }), links)
+            Geofencer.registerAll(context)
+            runCatching { RemindlyWidget.refresh(context); TodayWidget.refresh(context) }
+            blob
+        }.getOrElse { Logger.e(context, "LOGIN", it, "restoring ${file.name} failed"); null }
+    }
+
+    fun delete(context: Context, file: File): Boolean = runCatching {
+        isSetAsideFile(file.name) && file.parentFile?.canonicalPath == dir(context).canonicalPath && file.delete()
+    }.getOrElse { Logger.e(context, "LOGIN", it, "deleting ${file.name} failed"); false }
+}

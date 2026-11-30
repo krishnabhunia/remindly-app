@@ -309,6 +309,8 @@ object ChainStore {
         save()
     }
 
+    fun replaceAll(newChains: List<Chain>) { chains.value = newChains; save() }
+
     /**
      * Soft-delete the chain. [keepBranches] true → its branch shops survive as LOCAL shops
      * (chainId nulled); false → the branches are soft-deleted too (default flag dropped).
@@ -342,6 +344,13 @@ object ProductStore {
         runCatching { lFile.writeText(gson.toJson(links.value)) }
             .onFailure { Logger.e(Stores.appContext, "PRODUCT", it, "product links save failed") }
         Dirty.flag = true
+    }
+
+    /** v2.22 (login check): whole-store replace for a set-aside and its restore. */
+    fun replaceAll(newProducts: List<Product>, newLinks: List<ProductLink>) {
+        products.value = newProducts
+        links.value = newLinks
+        save()
     }
 
     fun active(): List<Product> = products.value.filter { it.deletedAt == null }.sortedBy { it.name.lowercase() }
@@ -1233,6 +1242,16 @@ object Backup {
             true
         }
     }.onFailure { Logger.e(context, "BACKUP", it, "writePublicBackup failed") }.getOrDefault(false)
+
+    /**
+     * v2.22 (login check): a backup under its own name beside the daily copies. Names used here
+     * ("pre-cloud-sync-…", "set-aside-…") never start with "remindly-data-", so [pruneOldBackups]
+     * leaves them alone: they stay until the person deletes them.
+     */
+    fun writeNamedBackup(context: Context, name: String, content: String): Boolean {
+        require(!name.startsWith("remindly-data-")) { "daily-backup names are pruned; use another prefix" }
+        return writePublicBackup(context, name, content)
+    }
 
     private fun pruneOldBackups(context: Context) = runCatching {
         if (android.os.Build.VERSION.SDK_INT >= 29) {

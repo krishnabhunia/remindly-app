@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
             RemindlyTheme {
                 NotifyCard()   // v1.81 (Q15): shown when a Notify tap asked for an item
                 MainScaffold(openTab)
+                LoginCheckHost()   // v2.22: the login-check sheets (cases B, D, F, G), wherever the person is
             }
         }
     }

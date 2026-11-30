@@ -163,6 +163,10 @@ fun SettingsScreen(filterKey: String? = null, embedded: Boolean = false) {
     var googleEmail by remember { mutableStateOf(GoogleSync.email(context)) }
     var googleMsg by remember { mutableStateOf<String?>(null) }
     var resetAfterSignIn by remember { mutableStateOf(false) }
+    // v2.22: "Sign out" on the failed-check sheet happens outside this page; follow it.
+    val gateSignOuts by LoginGate.signedOut.collectAsState()
+    val gateSignOutsAtOpen = remember { LoginGate.signedOut.value }   // only sign-outs AFTER this page opened count
+    LaunchedEffect(gateSignOuts) { if (gateSignOuts != gateSignOutsAtOpen) { googleEmail = null; googleMsg = "Signed out." } }
 
     val signInLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -1371,6 +1375,7 @@ fun SettingsScreen(filterKey: String? = null, embedded: Boolean = false) {
                         importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
                     }) { Text("Import settings") }
                 }
+                SetAsideRows()   // v2.22 (login check): copies kept until deleted, with Restore
                 // v1.20 item 7: Reset lives here on the main tab — one card, no twin.
                 Spacer(Modifier.padding(3.dp))
                 Text("Reset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -1849,8 +1854,14 @@ fun SettingsScreen(filterKey: String? = null, embedded: Boolean = false) {
                         settings.cloudSync
                     ) { on ->
                         SettingsStore.update { it.copy(cloudSync = on) }
-                        if (on) SyncRepo.startIfEnabled(context) else SyncRepo.stop()
+                        if (on) {
+                            SyncRepo.startIfEnabled(context)
+                            // v2.22: switching sync on is an explicit ask — if the account still has to be
+                            // checked and no sheet is open, run the check now instead of waiting silently.
+                            if (LoginGate.waiting.value && LoginGate.pending.value == null) LoginGate.retry(context)
+                        } else SyncRepo.stop()
                     }
+                    LoginLinkRows()   // v2.22: whose data this phone holds; "Check this account" while sync waits
                     Text(
                         "For a manual offline copy, use Backup & Restore below (export/import a file).",
                         style = MaterialTheme.typography.labelSmall, color = InkHint

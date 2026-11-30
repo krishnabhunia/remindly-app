@@ -25,6 +25,7 @@ class RemindlyApp : Application() {
         // v1.35: resume cloud sync if the user opted in and a session persists. Guarded — a
         // Firebase/Play-services hiccup must never block app startup.
         runCatching {
+            LoginGate.applyUpgradeLink(this)       // v2.22: once — a phone that was already syncing keeps its account
             SyncRepo.startIfEnabled(this)          // persisted Firebase session
             ShareStore.startIfSignedIn(this)       // v1.87 (N17): sharing rides auth, not the sync toggle
             SyncAuth.linkFromGoogle(this)          // refresh the Firebase link from Google, then start

@@ -38,7 +38,17 @@ object SyncAuth {
 
     private fun auth() = runCatching { FirebaseAuth.getInstance() }.getOrNull()
 
-    fun current(): String? = runCatching { auth()?.currentUser?.uid }.getOrNull()
+    /** Tests only: stand-ins for the Firebase session (unit tests have no Firebase). Never set in the app. */
+    @Volatile internal var testUid: String? = null
+    @Volatile internal var testEmail: String? = null
+
+    fun current(): String? = testUid ?: runCatching { auth()?.currentUser?.uid }.getOrNull()
+
+    /** The signed-in ID's e-mail (Firebase first, then the Google account), or null. */
+    fun currentEmail(context: Context): String? =
+        testEmail
+            ?: runCatching { auth()?.currentUser?.email }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: runCatching { GoogleSync.email(context) }.getOrNull()?.takeIf { it.isNotBlank() }
 
     /** Exchange the Google sign-in ID token for a Firebase Auth session so devices share a root. */
     fun linkFromGoogle(context: Context, onDone: (Boolean) -> Unit = {}) {
@@ -65,6 +75,7 @@ object SyncAuth {
         runCatching { auth()?.signOut() }
         uid.value = null
         SyncRepo.stop()
+        runCatching { LoginGate.onSignedOut() }   // v2.22: the next sign-in is checked afresh
     }
 }
 
@@ -72,6 +83,8 @@ object SyncRepo {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val regs = mutableListOf<ListenerRegistration>()
     @Volatile private var running = false
+    /** v2.22: read by the login-check tests — true only while listeners are attached. */
+    internal val isRunning: Boolean get() = running
     @Volatile private var observersStarted = false
 
     // Echo suppression: id -> updatedAt last written by us OR applied from remote, so the local
@@ -136,20 +149,83 @@ object SyncRepo {
     private fun verOf(d: com.google.firebase.firestore.DocumentSnapshot): Int =
         runCatching { d.getLong("schemaVer")?.toInt() ?: 0 }.getOrDefault(0)
 
+    /** v2.22: the uid the listeners are attached for, and the last uid this process synced with. */
+    @Volatile private var runningUid: String? = null
+    @Volatile private var lastUid: String? = null
+    /** v2.22: set by [primeFirstSync] when the account's own settings must win the first exchange. */
+    @Volatile private var remoteWinsFirst = false
+
+    /**
+     * v2.22 (login check) — the ONE gate every upload passes. A record is written to /users/{uid}
+     * only while the phone's data is linked to exactly that uid; an unlinked phone or a different
+     * Google ID never uploads. Used by startIfEnabled and by every push function.
+     */
+    private fun gatedUid(context: Context): String? =
+        SyncAuth.current()?.takeIf { LoginGate.allows(context, it) }
+
+    /**
+     * v2.22: when the account already has data, its settings document must win the first exchange.
+     * [stamp] 0 = "remote wins": the local stamp is reset WITHOUT a push, and the reset value is
+     * marked as already seen so the local observer does not send the phone's settings first.
+     */
+    fun primeFirstSync(stamp: Long) {
+        runCatching {
+            val cur = SettingsStore.s.value
+            if (stamp == cur.settingsUpdatedAt) return
+            SettingsStore.applyRemote(cur.copy(settingsUpdatedAt = stamp))
+            remoteWinsFirst = true
+        }.onFailure { Logger.e(Stores.appContext, "SYNC", it, "first-sync priming failed; the phone's settings may be sent first") }
+    }
+
     /** Start sync if opted-in and authed. Idempotent — safe to call on any state change. */
     fun startIfEnabled(context: Context) {
         val on = runCatching { SettingsStore.s.value.cloudSync }.getOrDefault(false)
         val uid = SyncAuth.current()
         if (!on || uid == null) { stop(); return }
+        // v2.22 (login check): nothing is attached or uploaded until this phone's data is linked to
+        // the signed-in Google ID. The gate starts the check itself (once per sign-in).
+        if (!LoginGate.allows(context, uid)) {
+            stop()
+            runCatching { LoginGate.onBlocked(context, uid) }
+                .onFailure { Logger.e(context, "LOGIN", it, "the account check could not start; sync stays off") }
+            return
+        }
+        // A different Google ID than the one the listeners belong to: detach before anything else.
+        if (running && runningUid != uid) stop()
         if (running) return
         running = true
+        runningUid = uid
+        val newAccount = lastUid != null && lastUid != uid
+        if (newAccount) {
+            // "Already sent" marks belong to the previous account: forget them, or its records would
+            // be skipped for this one after an explicit merge.
+            seenItems.clear(); seenCalls.clear(); seenPlaces.clear(); seenShops.clear()
+            seenSettings = -1L
+        }
+        if (remoteWinsFirst) {
+            // Mark the phone's current settings as "already sent" so the account's document arrives first.
+            seenSettings = runCatching { SettingsStore.s.value.settingsUpdatedAt }.getOrDefault(0L)
+            remoteWinsFirst = false
+        }
         runCatching {
             Degrades.clear(Degrades.SYNC)   // v1.71 (N2): a clean attach means sync is healthy
             attachRemoteListeners(context, uid)
+            val alreadyObserving = observersStarted
             startLocalObservers(context)
+            // The observers only fire on change. After an account change in the same process the
+            // linked data must be offered to the new account once (every push is gated again).
+            if (alreadyObserving && newAccount) {
+                pushItems(context, ItemStore.items.value)
+                pushCalls(context, CallStore.calls.value)
+                pushPlaces(context, PlaceStore.places.value)
+                pushShops(context, ShopStore.shops.value)
+                pushSettings(context, SettingsStore.s.value)
+            }
+            lastUid = uid
         }.onFailure {
             Logger.e(context, "SYNC", it, "sync start failed")
             running = false
+            runningUid = null
         }
     }
 
@@ -157,6 +233,7 @@ object SyncRepo {
         regs.forEach { runCatching { it.remove() } }
         regs.clear()
         running = false
+        runningUid = null
     }
 
     // ---------------------------------------------------------------- remote -> local
@@ -343,7 +420,7 @@ object SyncRepo {
     }
 
     private fun pushItems(context: Context, list: List<Item>) {
-        val uid = SyncAuth.current() ?: return
+        val uid = gatedUid(context) ?: return
         val col = root(uid).collection("items")
         list.forEach { rec ->
             if (seenItems[rec.id] == rec.updatedAt) return@forEach
@@ -357,7 +434,7 @@ object SyncRepo {
     }
 
     private fun pushCalls(context: Context, list: List<CallReminder>) {
-        val uid = SyncAuth.current() ?: return
+        val uid = gatedUid(context) ?: return
         val col = root(uid).collection("calls")
         list.forEach { rec ->
             if (seenCalls[rec.id] == rec.updatedAt) return@forEach
@@ -371,7 +448,7 @@ object SyncRepo {
     }
 
     private fun pushPlaces(context: Context, list: List<GeoPlace>) {
-        val uid = SyncAuth.current() ?: return
+        val uid = gatedUid(context) ?: return
         val col = root(uid).collection("places")
         list.forEach { rec ->
             if (seenPlaces[rec.id] == rec.updatedAt) return@forEach
@@ -385,7 +462,7 @@ object SyncRepo {
     }
 
     private fun pushShops(context: Context, list: List<Shop>) {
-        val uid = SyncAuth.current() ?: return
+        val uid = gatedUid(context) ?: return
         val col = root(uid).collection("shops")
         list.forEach { rec ->
             if (seenShops[rec.id] == rec.updatedAt) return@forEach
@@ -399,7 +476,7 @@ object SyncRepo {
     }
 
     private fun pushSettings(context: Context, s: AppSettings) {
-        val uid = SyncAuth.current() ?: return
+        val uid = gatedUid(context) ?: return
         if (seenSettings == s.settingsUpdatedAt) return
         seenSettings = s.settingsUpdatedAt
         val payload = Backup.settingsForSync(s)
