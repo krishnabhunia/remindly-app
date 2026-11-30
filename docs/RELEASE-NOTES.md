@@ -13,6 +13,7 @@ After Google confirms who signed in, and before anything is uploaded, both apps 
 - **Changed — Android:** Cancel on a question switches Cloud sync off and keeps the Google sign-in (PIN recovery and calendar keep working).
 - **Changed — Windows:** turning sync on after changing the Google ID asks first. The wizard's merge step is replaced by the account check.
 - **Upgrade:** a device that was already signed in and syncing is linked to that Google ID automatically. Nothing moves.
+- **Android details:** Cancel also stops a merge that is still reading the cloud. Setting data aside also removes the icons, order and default of the lists it removes (they are kept in the set-aside copy). On an account that only Windows has used, the phone creates the list settings on its first sync.
 - **Limitation:** on a brand-new Google ID, Windows cannot create the list settings by itself; lists reach the cloud after the phone has signed in to that ID with Cloud sync on.
 - **Verification:** the decision table, the upload gate, the set-aside copy and the alarm clean-up are covered by automated tests on both platforms. Real sign-ins with two Google IDs, the Google account chooser, and alarms after a set-aside followed by a restart are device checks (DEVICE-CHECKLIST section LC).
 

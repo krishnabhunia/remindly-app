@@ -42,6 +42,21 @@ THE RULE: after Google confirms who signed in and BEFORE anything is uploaded, t
 7. ⚑ Android: "Cancel" on a question switches Cloud sync OFF and keeps the Google sign-in, because that sign-in also serves Forgot-PIN recovery and the calendar read. The design only said "Cancel". ("Sign out" on the failed-check sheet signs out, as designed.)
 8. ⚑ Android: when the account already has data (C, D-merge, F-merge), the account's settings document — which carries the lists — wins the first exchange. Before, the local observer sent the phone's settings document first. Related to open issue #23; only the first exchange after a link is changed here.
 9. ⚑ Android: after an account change inside one app session the "already sent" marks are cleared and the linked data is offered once, so an explicit merge really uploads. Before, such records were skipped until the app restarted.
+10. ⚑ Android (review fix, PR #33): point 8 applies only when the account HAS a settings document. An account with records but no settings document (filled by Windows only) gets the phone's settings on the first sync, so the document is created. An unusable document (older sync schema, or empty) counts as "none".
+11. ⚑ Android (review fix, PR #33): Cancel, Sign out, a dismissed sheet or a different Google ID while a confirmed merge is still reading the cloud drops the merge. No backup is written, the link is not changed, nothing uploads.
+12. ⚑ Android (review fix, PR #33): a set-aside also clears the settings that name the removed lists and groups (`groupIcons`, `shopGroupOrder`, `shopDefaultGroup`, `shopDefaultListId`). They are kept in the set-aside copy; Restore brings back icons and the default list, and what the phone has now wins. Windows already cleared these four.
+
+REVIEW FIXES (automated review of commit fff06f5, three findings, all confirmed against the code and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix | Windows |
+|---|---|---|---|---|
+| 1 | Records but no settings document: the phone's first settings upload was suppressed and never released | `probeCloud` answered HAS_DATA for either; `primeFirstSync(0)` then waited for a document that does not exist. Windows uploads records without a settings document when the PC has no lists (`CloudListSettings.Reconcile`) | The probe returns `CloudProbe(area, settingsDoc)`; `firstSyncSettingsStamp` resets the stamp only when a usable settings document exists | not affected — Windows never writes the settings document |
+| 2 | Cancel during an in-flight merge still linked the phone to the second ID | `choose` awaited the probe and then called `finish` without looking at what happened meanwhile | A question counter is bumped by Cancel, Sign out, Later, Try again and sign-out; `choose` compares it and the signed-in ID after the read and stops | not affected — the wizard's check has a cancellation token and `Proceed` does not wait on the network |
+| 3 | Set-aside left the first ID's list names in the settings | `clearDevice` emptied five list fields; four name-carrying fields stayed and `settingsForSync` uploads the whole settings object | `withoutListNames` clears all nine; the set-aside copy keeps the four and Restore returns them | already correct — `LoginCheck.Cleared` resets the same four |
+
+Tests for the fixes (Android, 10 added): the stamp rule with and without a settings document; the usable-document rule; an account with records but no settings document (cases C and D); Cancel, a dismissed sheet and a changed Google ID during the cloud read, with the end state "switching sync on asks again"; the negative control (no Cancel → the merge goes through); list names absent from the settings that would be uploaded, with the negative control (clearing only the lists leaves them); Restore of icons and the default list; an older set-aside copy still reads. Removing the three fixes makes 6 of these tests fail.
+
+NOT CHANGED, for a decision: two other settings ride the settings document and stay on the phone after a set-aside because they are preferences, not lists — `shopUntracked` (untracked spend per month) and `calendarAccount` (the e-mail of the device calendar Remindly reads). See the questions in the PR conversation.
 
 CLASS SWEEP — every path that can start a sync or an upload (the implicated mechanism), dispositioned:
 

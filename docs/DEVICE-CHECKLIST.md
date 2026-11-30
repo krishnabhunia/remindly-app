@@ -225,6 +225,16 @@ LC17 ☐ With a different ID signed in than the PC's data belongs to, press Sync
 LC18 ☐ Disconnect the network, sign in. EXPECT: "Could not check this account"; Try again works after reconnecting.
 LC19 ☐ Restore and Delete a set-aside copy from Settings. Close + reopen, then restart Windows: state unchanged.
 LC20 ☐ All four designs (Fluent, Day Board, Command Dark, Today Hub): the wizard text is readable.
+LC21 ☐ ANDROID, review fix: Windows only, on a Google ID that has no data, add 2 tasks and NO list, sync. Then sign
+      in on the phone as that ID (empty phone). EXPECT: "Found your data. Downloading…". Now add a list on
+      Windows and press Sync now. EXPECT: it syncs; NO "Cloud list settings are not initialized".
+LC22 ☐ ANDROID, review fix: phone holds data of "first", sign in as "second", choose Merge into…, confirm Merge,
+      and press Cancel at once (slow network or aeroplane mode just after confirming helps). EXPECT: Cloud sync
+      OFF, Settings still says the data belongs to "first"; switching Cloud sync ON shows the sheet again;
+      nothing of "first" appears on another device signed in as "second".
+LC23 ☐ ANDROID, review fix: as "first" give a Buy list an icon and make it the default list. Sign in as
+      "second" → Keep separate. EXPECT on another device signed in as "second": no list name or icon of
+      "first" anywhere. Then Restore the set-aside copy: the list, its icon and the default list are back.
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 
