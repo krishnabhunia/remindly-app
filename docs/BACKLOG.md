@@ -9,6 +9,68 @@ Standing rule: **no code change of any kind without explicit approval** — plan
 
 Krishna requested a list before adding tasks, similar to the Shop task page, and approved the Shop-style HTML design and PR implementation. Tasks now opens on list cards; create a list before adding a new task. Existing groups migrate to lists, and ungrouped tasks remain in Unsorted. List deletion retains tasks and reminders. The new opening view has a global default (On) and Tasks Inherit/On/Off override. See `docs/TASK-LISTS.md`, the approved HTML prototype and the device checklist. Release numbering remains unchanged.
 
+## Approved request — Login check: new or existing account (1 December 2026, unreleased PR, issue #32)
+
+Krishna (30-Nov / 1-Dec-2026): "Does your login also detect new user login or existing user login? … it should detect that this has been logged in for the 1st time either in Windows, macOS or Android." He approved design `docs/design/remindly-2.21.0.D2-design.html` with decisions 9a (ships first, on its own), 10a (new account + device data: ask every time), 11a (another ID's data: keep separate), 12a (existing account + unlinked data: merge pre-selected), 13a (set-aside files kept until deleted), 20a (one PR per design) and 21a (the flagged behaviour changes), and gave the build trigger ("lets implement using GHPR"). Version: automatic from the PR title (feature → 2.22.0); nothing pre-numbered by hand.
+
+ROOT CAUSE (read in 2.21.0): neither app compared the signed-in Google ID with the owner of the data on the device. Sign-out keeps all local data on both apps. Android leaves the Cloud sync switch on after sign-out, so the next sign-in (any ID) started `SyncRepo` and the local observers pushed the records to `/users/{new uid}`. Windows paused sync at sign-out, and `Resume()` only required "signed in + set up once on this PC", so turning sync back on uploaded the PC's data into whichever ID was signed in.
+
+THE RULE: after Google confirms who signed in and BEFORE anything is uploaded, two facts decide one of seven outcomes — whose data is on the device (empty / unlinked / same ID / other ID) and whether the ID's cloud area is empty (no settings document and no item, call, place or shop). A new account on an empty device starts fresh (A); an existing account on an empty device downloads (C); unlinked data asks (B: copy in or start blank, nothing pre-selected; D: merge both pre-selected, or the account's data only); the same ID syncs as before (E); another ID's data stops (F: keep separate pre-selected, or merge after a second confirmation); a check that cannot be done uploads nothing (G).
+
+| SrNo. | Platform | What was built | Files |
+|---|---|---|---|
+| 1 | Windows | Pure decision logic, gate, set-aside naming, clearing | `windows/src/Remindly.Core/Sync/LoginCheck.cs` |
+| 2 | Windows | Account link (`CloudLinkedUid`, `CloudLinkedEmail`, `CloudLinkChecked`): PC-only, never published | `Remindly.Core/Models.cs` |
+| 3 | Windows | Cloud-area probe (one-document pages, reads only; any failure = Unknown) | `Remindly.Core/Sync/FirestoreTransport.cs` |
+| 4 | Windows | The gate inside the sync engine: `SetEnabled`, `SyncCycleAsync` and the mid-cycle session check | `Remindly.Core/Sync/DesktopCloudSync.cs` |
+| 5 | Windows | Set-aside copy (written, read back, never rotated) and its list | `Remindly.Core/Storage.cs`, `Remindly.App/Services/AppState.cs` |
+| 6 | Windows | Check, choices, one-time upgrade link | `Remindly.App/Services/CloudAccount.cs` |
+| 7 | Windows | Wizard step 2 replaced by the dialogs A/C, B, D, E, F, G | `Remindly.App/Views/CloudSetupWindow.cs` |
+| 8 | Windows | Account & Sync shows the owner; Backup lists set-aside data with Restore / Delete | `Remindly.App/Views/SettingsView.cs` |
+| 9 | Android | Pure logic, `LoginGate` (link in device prefs, check, choices), `SetAside` (copy, clear, restore) | `app/.../LoginCheck.kt` |
+| 10 | Android | Sheets B, D, F, G (house `EditorSheet`: 25% clearance, one-row buttons), Settings rows | `app/.../LoginCheckUi.kt`, `MainActivity.kt`, `SettingsScreen.kt` |
+| 11 | Android | The gate in `startIfEnabled` and in all five push functions; an account change detaches first; first-exchange rule | `app/.../Sync.kt` |
+| 12 | Android | Upgrade link at app start; whole-store replace for chains and products; named backups | `RemindlyApp.kt`, `Stores.kt` |
+
+⚑ BEHAVIOUR CHANGES (items 1 to 6 announced in the design and approved as 21a; items 7 to 9 were found while building and are stated here before any release):
+1. Android: signing in a different Google ID no longer uploads the phone's existing data into it without asking.
+2. Android: the first sign-in on a phone that already has data asks (B, D) instead of merging silently.
+3. Windows: turning sync on after changing the ID asks first; wizard step 2 is replaced by the account check.
+4. Existing installs: a device already signed in with sync set up is linked to that ID once, silently. Nothing moves.
+5. Windows, until Profiles ships: "Keep separate" means set aside in a backup.
+6. Global only, no per-tab setting: an account applies to the whole app (flagged against the global-and-per-tab rule).
+7. ⚑ Android: "Cancel" on a question switches Cloud sync OFF and keeps the Google sign-in, because that sign-in also serves Forgot-PIN recovery and the calendar read. The design only said "Cancel". ("Sign out" on the failed-check sheet signs out, as designed.)
+8. ⚑ Android: when the account already has data (C, D-merge, F-merge), the account's settings document — which carries the lists — wins the first exchange. Before, the local observer sent the phone's settings document first. Related to open issue #23; only the first exchange after a link is changed here.
+9. ⚑ Android: after an account change inside one app session the "already sent" marks are cleared and the linked data is offered once, so an explicit merge really uploads. Before, such records were skipped until the app restarted.
+
+CLASS SWEEP — every path that can start a sync or an upload (the implicated mechanism), dispositioned:
+
+| SrNo. | Site | Disposition |
+|---|---|---|
+| 1 | Windows `DesktopCloudSync.SetEnabled` (called by StartExistingAccount, SignInAsync, Proceed, Pause, Resume, OnAuthChanged) | fixed — refuses to start the loop unless linked to the signed-in ID |
+| 2 | Windows `DesktopCloudSync.SyncCycleAsync` (the loop and "Sync now") | fixed — throws the not-linked message before any read or write; re-checked mid-cycle |
+| 3 | Windows `CloudAccount.Resume` (Settings switch, wizard case E) | fixed — requires the link; the Settings switch opens the wizard when unlinked |
+| 4 | Windows `AppState.Import` / `ApplyCloud` / `DataStore.MergeInto` | safe — settings come from the current PC, so an import or cloud merge never changes the link (test) |
+| 5 | Windows `AppState.Export` | safe — the link travels in the file but an import ignores it (test) |
+| 6 | Android `SyncRepo.startIfEnabled` (app start, `linkFromGoogle`, Settings switch, LoginGate) | fixed — gate first; a different uid detaches the listeners before anything else |
+| 7 | Android `pushItems`, `pushCalls`, `pushPlaces`, `pushShops`, `pushSettings` | fixed — all five take the uid from `gatedUid()` |
+| 8 | Android remote listeners | safe — attached only inside the gated `startIfEnabled` |
+| 9 | Android `ShareStore` (list sharing by e-mail, `/shares`) | not changed — rides the sign-in, not the sync switch; sends a list only on an explicit share. Out of scope for #32 |
+| 10 | Android backups (`exportDataJson`, `exportSettingsJson`, `exportJson`) | safe — the link lives in device prefs and is in none of them (test) |
+
+THREE COMPANIONS
+1. Exception handling — every cloud read of the check is guarded and any failure is case G; the set-aside copy is written and read back before anything is cleared, and a failed write clears nothing; a choice made for a state that has changed is refused and the check runs again; a failed backup before a merge uploads nothing.
+2. Logging — `Log.Error` / `Log.Info` (Windows) and `Logger.e` tag `LOGIN` (Android) on each failed check, each set-aside write, each link and each refused step; e-mail addresses are shortened in logs.
+3. Tests — Windows `LoginCheckTests` (35 tests; suite 232 green locally): all cells, the gate against a counting fake Firestore ("after a second ID signs in none of the first ID's records reach its cloud area"), the probe, the set-aside copy surviving rotation, the upgrade link. Android `V222Test` (17, pure) and `V222LoginGateTest` (18, Robolectric with the real stores and AlarmManager; suite 677 green locally): every case A to G, keep-separate end to end (stores empty, every alarm type cancelled, one copy named after the first ID, phone re-checked and linked to the second ID), restore, delete, named backups surviving the daily clean-up.
+
+NEGATIVE CONTROLS (recorded): Windows — `Negative_control_without_the_gate_the_same_sign_in_uploads_the_first_ids_record` runs the engine with the gate off and asserts that the upload to `/users/uid-second/items/1` happens (1 write). Android — with `LoginGate.allows` replaced by the pre-2.22 behaviour (`uid != null`), 9 of the 18 `V222LoginGateTest` tests fail, including `afterASecondIdSignsIn_syncDoesNotStart_andThePersonIsAsked`; restored, 18 of 18 pass.
+
+AUTOMATED vs DEVICE ONLY — automated: decision logic, gate, probe (fake server), set-aside copy, alarm clean-up, upgrade link, sheet wording. Device only (DEVICE-CHECKLIST section LC, 20 steps): real sign-ins with two Google IDs, the Google account chooser, the browser sign-in on Windows, alarms and geofences after a set-aside followed by close/reopen and reboot, the look of the sheets and of the wizard in all four Windows designs. The wizard is not opened by the Windows UI smoke test (cloud is off there), so its rendering is device-checked only.
+
+KNOWN LIMITS — (a) Windows cannot create the list settings of a brand-new Google ID; "Copy this PC's data into this account" reaches the cloud only after the phone has signed in to that ID with Cloud sync on (existing rule in `CloudListSettings`; the dialog says so). (b) Android city, chain and product catalogues are local-only, so a set-aside copy holds them but the cloud never did. (c) macOS: no app; the pure logic in `Remindly.Core` is ready for one. Sharing, Firestore rules, OAuth settings, signing and the release workflow are unchanged.
+
+Google console check (01-Dec-2026, read in the browser, nothing changed): Audience → Publishing status **In production**, user type External, 4 of 100 users. No test-user step is needed for a second Google ID.
+
 ---
 
 ## NOTE — clock drift in old dates (recorded 08-Aug-2026, Krishna's decision: leave dates, add this note)

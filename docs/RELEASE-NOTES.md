@@ -1,3 +1,23 @@
+# Remindly 2.22.0 — 1 Dec 2026
+
+**Login check: Remindly now knows a new account from an existing one, and keeps two Google IDs apart.**
+
+After Google confirms who signed in, and before anything is uploaded, both apps check two things: is this Google ID's cloud area empty, and whose data is on this device?
+
+- **New account on an empty device:** starts fresh. **Existing account on an empty device:** the data downloads. No question either way.
+- **The device has data not linked to any Google ID:** Remindly asks. New account: copy the device's data in, or start blank (nothing is pre-selected). Existing account: merge both (pre-selected), or use the account's data only.
+- **The device's data belongs to a different Google ID:** Remindly stops and asks. Keep separate (pre-selected) sets that data aside in a backup; Merge asks once more.
+- **The check could not be done:** nothing is uploaded and sync stays off until it succeeds.
+- **Set-aside data** is kept until you delete it: Windows Settings → Backup and your phone; Android Settings → Backup & Restore.
+- **Changed — Android:** signing in a different Google ID no longer uploads the phone's existing data into it. The first sign-in on a phone that already has data now asks instead of merging silently. When the account already has data, its settings and lists arrive first instead of being replaced by the phone's.
+- **Changed — Android:** Cancel on a question switches Cloud sync off and keeps the Google sign-in (PIN recovery and calendar keep working).
+- **Changed — Windows:** turning sync on after changing the Google ID asks first. The wizard's merge step is replaced by the account check.
+- **Upgrade:** a device that was already signed in and syncing is linked to that Google ID automatically. Nothing moves.
+- **Limitation:** on a brand-new Google ID, Windows cannot create the list settings by itself; lists reach the cloud after the phone has signed in to that ID with Cloud sync on.
+- **Verification:** the decision table, the upload gate, the set-aside copy and the alarm clean-up are covered by automated tests on both platforms. Real sign-ins with two Google IDs, the Google account chooser, and alarms after a set-aside followed by a restart are device checks (DEVICE-CHECKLIST section LC).
+
+Implementation: [Issue #32](https://github.com/krishnabhunia/remindly-app/issues/32) · design `docs/design/remindly-2.21.0.D2-design.html`.
+
 # Remindly 2.16.0 — 4 Nov 2026
 
 **Google sign-in and opt-in Android ↔ Windows cloud synchronization.**

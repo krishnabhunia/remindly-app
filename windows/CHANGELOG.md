@@ -4,6 +4,30 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
+## 2.22.0 — Login check: a new or an existing account (01-Dec-2026)
+
+### New
+- **Remindly now checks the account before anything is uploaded.** After you choose your Google account, it looks
+  at two things: whether that Google ID already has Remindly data, and whose data is on this PC.
+- **New account, empty PC:** starts fresh, no question. **Existing account, empty PC:** your data downloads, no question.
+- **This PC has data that is not linked to any Google ID:** Remindly asks. For a new account: copy this PC's data
+  in, or start blank. For an existing account: merge both (pre-selected), or use the account's data only.
+- **This PC's data belongs to a different Google ID:** Remindly stops and asks. **Keep separate** (pre-selected)
+  sets the other ID's data aside in a backup; **Merge** asks once more because it cannot be undone.
+- **Set-aside data** stays until you delete it. Bring it back or delete it under Settings → Backup and your phone.
+- Settings → Account & Sync shows which Google ID this PC's data belongs to.
+
+### Changed
+- Signing in with a different Google ID, or turning sync back on after changing the ID, no longer uploads this
+  PC's data into that account without asking.
+- If the account cannot be checked (no connection, or the read is refused), nothing is uploaded and sync stays off
+  until **Try again** succeeds.
+- A PC that was already signed in and syncing is linked to that Google ID automatically after the update. Nothing moves.
+
+### Good to know
+- A brand-new Google ID gets its lists in the cloud only after Remindly on your phone has signed in to it with
+  Cloud sync on. Until then Windows shows "Cloud list settings are not initialized".
+
 ## 2.21.0 — Google sign-in on Windows
 
 ### New
