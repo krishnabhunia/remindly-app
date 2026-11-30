@@ -99,6 +99,24 @@ class V222Test {
         assertEquals(1_900_000_000_000L, firstSyncSettingsStamp(CloudArea.UNKNOWN, 1_900_000_000_000L))
     }
 
+    @Test fun anAccountWithRecordsButNoSettingsDocument_keepsThePhonesStamp_soThePhoneCreatesIt() {
+        val stamp = 1_900_000_000_000L
+        assertEquals(stamp, firstSyncSettingsStamp(CloudArea.HAS_DATA, stamp, settingsDoc = false))
+        assertEquals(0L, firstSyncSettingsStamp(CloudArea.HAS_DATA, stamp, settingsDoc = true))
+        // The probe's default keeps the meaning it had: "has data" with a settings document.
+        assertTrue(CloudProbe(CloudArea.HAS_DATA).settingsDoc)
+        assertFalse(CloudProbe(CloudArea.EMPTY).settingsDoc)
+        assertFalse(CloudProbe(CloudArea.UNKNOWN).settingsDoc)
+    }
+
+    @Test fun aSettingsDocumentIsUsable_onlyAtTheCurrentSchemaAndWithContent() {
+        assertTrue(settingsDocUsable(SyncRepo.SYNC_SCHEMA, "{}"))
+        assertTrue(settingsDocUsable(SyncRepo.SYNC_SCHEMA + 1, "{}"))
+        assertFalse("sync never adopts an older-schema document", settingsDocUsable(SyncRepo.SYNC_SCHEMA - 1, "{}"))
+        assertFalse(settingsDocUsable(SyncRepo.SYNC_SCHEMA, null))
+        assertFalse(settingsDocUsable(SyncRepo.SYNC_SCHEMA, "  "))
+    }
+
     // ---------------------------------------------------------------- set-aside copies
 
     @Test fun setAsideFileNames_areFileSafe_andNeverLookLikeADailyBackup() {

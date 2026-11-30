@@ -31,7 +31,36 @@ class V222LoginGateTest {
     private lateinit var am: AlarmManager
     private var probes = 0
 
-    private fun cloudIs(area: CloudArea) { LoginGate.probe = { _, _ -> probes++; area } }
+    private fun cloudIs(area: CloudArea, settingsDoc: Boolean = area == CloudArea.HAS_DATA) {
+        LoginGate.probe = { _, _ -> probes++; CloudProbe(area, settingsDoc) }
+    }
+
+    /** A cloud read that does not answer until the test lets it: the moment a person can still press Cancel. */
+    private fun cloudAnswersLater(): kotlinx.coroutines.CompletableDeferred<CloudProbe> {
+        val answer = kotlinx.coroutines.CompletableDeferred<CloudProbe>()
+        LoginGate.probe = { _, _ -> probes++; answer.await() }
+        return answer
+    }
+
+    /** The first ID's phone, the second ID signed in, "Merge into the second ID" confirmed, cloud not read yet. */
+    private fun mergeConfirmedWhileTheCloudIsStillRead(): kotlinx.coroutines.CompletableDeferred<CloudProbe> {
+        ItemStore.upsert(oneTask())
+        LoginGate.link(context, "uid-first", "first.id@gmail.com")
+        signIn("uid-second", "second.id@gmail.com")
+        val answer = cloudAnswersLater()
+        SyncRepo.startIfEnabled(context)
+        val asked = LoginGate.pending.value!!
+        assertEquals(LoginOutcome.STOP_OTHER_ACCOUNT, asked.outcome)
+        LoginGate.choose(context, asked, LoginChoice.BACKUP_AND_MERGE)
+        assertTrue("the merge is waiting for the cloud read", LoginGate.busy.value)
+        assertEquals("nothing is linked while it waits", "uid-first", LoginGate.linkedUid(context))
+        return answer
+    }
+
+    private fun backupFolder() = File(context.getExternalFilesDir(null), "backups")
+
+    private fun preSyncBackups(): List<String> =
+        backupFolder().listFiles()?.map { it.name }?.filter { it.startsWith("pre-cloud-sync-") } ?: emptyList()
 
     @Before fun setup() {
         context = ApplicationProvider.getApplicationContext()
@@ -41,6 +70,7 @@ class V222LoginGateTest {
         emptyThePhone()
         SettingsStore.update { it.copy(cloudSync = true) }
         SetAside.dir(context).deleteRecursively()
+        backupFolder().listFiles()?.filter { it.name.startsWith("pre-cloud-sync-") }?.forEach { it.delete() }
         SyncRepo.stop()
         LoginGate.resetForTest(context)
         SyncAuth.testUid = null
@@ -203,6 +233,81 @@ class V222LoginGateTest {
         assertEquals(LoginOutcome.ASK_COPY_OR_BLANK, LoginGate.pending.value?.outcome)
     }
 
+    // ---------------------------------------------------------------- review fix 1: records but no settings document
+
+    @Test fun anAccountWithRecordsButNoSettingsDocument_letsThePhoneCreateIt() {
+        // The Windows app uploads records but never the settings document. The phone must then be the
+        // one that writes it; resetting its stamp here would leave the document missing.
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA, settingsDoc = false)
+        val before = SettingsStore.s.value.settingsUpdatedAt
+        assertTrue(before > 0L)
+        SyncRepo.startIfEnabled(context)
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        assertEquals("the phone keeps its stamp, so its settings are sent and the document is created",
+            before, SettingsStore.s.value.settingsUpdatedAt)
+    }
+
+    @Test fun mergeIntoAnAccountWithoutASettingsDocument_keepsThePhonesStampToo() {
+        ItemStore.upsert(oneTask())
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA, settingsDoc = false)
+        SyncRepo.startIfEnabled(context)
+        val asked = LoginGate.pending.value!!
+        assertEquals(LoginOutcome.ASK_MERGE_OR_CLOUD_ONLY, asked.outcome)
+        assertFalse(asked.settingsDoc)
+        val before = SettingsStore.s.value.settingsUpdatedAt
+        LoginGate.choose(context, asked, LoginChoice.BACKUP_AND_MERGE)
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        assertEquals(before, SettingsStore.s.value.settingsUpdatedAt)
+    }
+
+    // ---------------------------------------------------------------- review fix 2: Cancel while the cloud is read
+
+    @Test fun cancelWhileAMergeIsStillReadingTheCloud_linksAndUploadsNothing() {
+        val answer = mergeConfirmedWhileTheCloudIsStillRead()
+
+        LoginGate.cancel(context)                                 // the person changes their mind
+        answer.complete(CloudProbe(CloudArea.HAS_DATA))           // ... and only then the cloud answers
+
+        assertFalse(LoginGate.busy.value)
+        assertEquals("the first ID's data must still belong to the first ID", "uid-first", LoginGate.linkedUid(context))
+        assertFalse("the second ID may not upload it", LoginGate.allows(context, "uid-second"))
+        assertNull(LoginGate.pending.value)
+        assertFalse(SettingsStore.s.value.cloudSync)
+        assertTrue("no merge backup: the merge never ran", preSyncBackups().isEmpty())
+        // Reporter's end state: switching Cloud sync back on asks again instead of uploading.
+        cloudIs(CloudArea.HAS_DATA)
+        SettingsStore.update { it.copy(cloudSync = true) }
+        LoginGate.retry(context)
+        assertEquals(LoginOutcome.STOP_OTHER_ACCOUNT, LoginGate.pending.value?.outcome)
+        assertFalse(SyncRepo.isRunning)
+    }
+
+    @Test fun dismissingTheSheet_orADifferentIdSigningIn_alsoDropsTheWaitingMerge() {
+        var answer = mergeConfirmedWhileTheCloudIsStillRead()
+        LoginGate.later()                                         // sheet swiped away
+        answer.complete(CloudProbe(CloudArea.HAS_DATA))
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        assertTrue(preSyncBackups().isEmpty())
+
+        setup()                                                   // a clean phone for the second half
+        answer = mergeConfirmedWhileTheCloudIsStillRead()
+        signIn("uid-third", "third.id@gmail.com")                 // the session changed under the read
+        answer.complete(CloudProbe(CloudArea.HAS_DATA))
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        assertFalse(LoginGate.allows(context, "uid-third"))
+        assertTrue(preSyncBackups().isEmpty())
+    }
+
+    @Test fun negativeControl_withoutCancel_theSameMergeGoesThrough() {
+        val answer = mergeConfirmedWhileTheCloudIsStillRead()
+        answer.complete(CloudProbe(CloudArea.HAS_DATA))
+        assertEquals("uid-second", LoginGate.linkedUid(context))
+        assertEquals(1, preSyncBackups().size)
+        assertEquals("the second ID's own settings win the first exchange", 0L, SettingsStore.s.value.settingsUpdatedAt)
+    }
+
     // ---------------------------------------------------------------- B, D: asking
 
     @Test fun caseB_asksAndPreselectsNothing_thenCopyInBacksUpAndLinks() {
@@ -273,6 +378,14 @@ class V222LoginGateTest {
         CityStore.upsert(City(id = 44L, name = "Pune"))
         ProductStore.upsertProduct(Product(id = 45L, name = "Milk"))
         SettingsStore.update { it.copy(shopLists = listOf(ShopList(id = 46L, name = "Groceries")), taskLists = listOf(TaskList(id = 47L, name = "Home"))) }
+        // What the app itself keeps beside the lists: names as icon keys, the list order, the default list.
+        SettingsStore.update {
+            it.copy(
+                tasksGroups = listOf("Home", "Errands"), shopGroups = listOf("Groceries"), shopGroupOrder = listOf("Groceries"),
+                groupIcons = mapOf("Groceries" to "\uD83D\uDED2", "Errands" to "\uD83C\uDFC3"),
+                shopDefaultGroup = "Groceries", shopDefaultListId = 46L
+            )
+        }
         AlarmScheduler.ITEM_ALARM_TYPES.forEach { t -> AlarmScheduler.scheduleAt(context, System.currentTimeMillis() + 60_000L, t, item.id) }
         AlarmScheduler.CALL_ALARM_TYPES.forEach { t -> AlarmScheduler.scheduleAt(context, System.currentTimeMillis() + 60_000L, t, call.id) }
         AlarmScheduler.scheduleShoppingDay(context, 46L, System.currentTimeMillis() + 60_000L)
@@ -311,6 +424,17 @@ class V222LoginGateTest {
         assertEquals(listOf(45L), blob.products.map { it.id })
         assertEquals(listOf(46L), blob.shopLists.map { it.id })
         assertEquals(listOf(47L), blob.taskLists.map { it.id })
+        // 3b. nothing that names the first ID's lists is left in the settings the second ID will upload
+        val left = SettingsStore.s.value
+        assertTrue(left.groupIcons.isEmpty() && left.shopGroupOrder.isEmpty())
+        assertEquals("", left.shopDefaultGroup)
+        assertNull(left.shopDefaultListId)
+        val uploaded = gson.toJson(Backup.settingsForSync(left))
+        listOf("Groceries", "Home", "Errands").forEach { name ->
+            assertFalse("'$name' belongs to the first ID and must not reach the second ID's settings", uploaded.contains(name))
+        }
+        assertEquals(mapOf("Groceries" to "\uD83D\uDED2", "Errands" to "\uD83C\uDFC3"), blob.groupIcons)
+        assertEquals(46L, blob.shopDefaultListId)
         // 4. the now-empty phone was checked again and belongs to the second ID (case A)
         assertNull(LoginGate.pending.value)
         assertEquals("uid-second", LoginGate.linkedUid(context))
@@ -338,6 +462,49 @@ class V222LoginGateTest {
         val other = File(context.filesDir, "items.json")
         assertFalse(SetAside.delete(context, other))
         assertTrue(other.exists())
+    }
+
+    @Test fun negativeControl_clearingOnlyTheLists_wouldLeaveTheFirstIdsListNamesInTheUpload() {
+        // What the set-aside did before the review fix: the lists were emptied, the names beside them stayed.
+        val withNames = AppSettings(
+            shopLists = listOf(ShopList(id = 46L, name = "Groceries")), shopGroups = listOf("Groceries"),
+            shopGroupOrder = listOf("Groceries"), groupIcons = mapOf("Groceries" to "\uD83D\uDED2"),
+            shopDefaultGroup = "Groceries", shopDefaultListId = 46L
+        )
+        val onlyLists = withNames.copy(tasksGroups = emptyList(), shopGroups = emptyList(), learnTopics = emptyList(), shopLists = emptyList(), taskLists = emptyList())
+        assertTrue(gson.toJson(Backup.settingsForSync(onlyLists)).contains("Groceries"))
+        assertFalse(gson.toJson(Backup.settingsForSync(withoutListNames(withNames))).contains("Groceries"))
+    }
+
+    @Test fun restoringASetAsideCopy_bringsBackIconsAndTheDefaultList_withoutOverwritingThePhones() {
+        SettingsStore.update {
+            it.copy(
+                shopLists = listOf(ShopList(id = 46L, name = "Groceries", icon = "\uD83D\uDED2", updatedAt = 5L)),
+                tasksGroups = listOf("Errands"), groupIcons = mapOf("Errands" to "\uD83C\uDFC3", "Study" to "A"),
+                shopDefaultListId = 46L
+            )
+        }
+        ItemStore.upsert(oneTask(41L))
+        val file = SetAside.write(context, LoginGate.snapshot("first.id@gmail.com"))!!
+        SetAside.clearDevice(context)
+        SettingsStore.update { it.copy(groupIcons = mapOf("Study" to "B")) }    // the second ID picked its own icon
+
+        assertNotNull(SetAside.restore(context, file))
+
+        val s = SettingsStore.s.value
+        assertEquals("\uD83C\uDFC3", s.groupIcons["Errands"])
+        assertEquals("what the phone has now wins", "B", s.groupIcons["Study"])
+        assertEquals(listOf(46L), liveLists(s.shopLists).map { it.id })
+        assertEquals(46L, s.shopDefaultListId)
+        assertEquals("Groceries", s.shopDefaultGroup)
+    }
+
+    @Test fun aCopyWrittenBeforeTheListNameFieldsExisted_stillReads() {
+        val old = """{"kind":"remindly-set-aside","version":1,"ownerEmail":"first.id@gmail.com","items":[],"shopLists":[]}"""
+        val blob = SetAside.parse(old)!!
+        assertTrue(blob.groupIcons.isEmpty() && blob.shopGroupOrder.isEmpty())
+        assertEquals("", blob.shopDefaultGroup)
+        assertNull(blob.shopDefaultListId)
     }
 
     @Test fun aCopyThatCannotBeRead_isLeftAlone_andNothingIsRestored() {

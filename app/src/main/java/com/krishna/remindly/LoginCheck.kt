@@ -98,11 +98,21 @@ fun upgradeLink(linkChecked: Boolean, linkedUid: String?, cloudSyncOn: Boolean, 
     if (!linkChecked && linkedUid.isNullOrEmpty() && cloudSyncOn && !signedInUid.isNullOrEmpty()) signedInUid else null
 
 /**
- * When the account already has data, its settings document (which carries the lists) must win the
- * first exchange: the phone's own stamp is reset so nothing local is pushed over it. A new account
- * keeps the phone's stamp, because the phone is the one that creates the document.
+ * What the cloud read found: the area, and whether the account already has a settings document this
+ * phone would adopt. An account can hold records and still have no such document (the Windows app
+ * uploads records but never creates it), so "has data" alone must not be read as "has settings".
  */
-fun firstSyncSettingsStamp(cloud: CloudArea, localStamp: Long): Long = if (cloud == CloudArea.HAS_DATA) 0L else localStamp
+data class CloudProbe(val area: CloudArea, val settingsDoc: Boolean = area == CloudArea.HAS_DATA)
+
+/**
+ * When the account already has a settings document (which carries the lists), that document must win
+ * the first exchange: the phone's own stamp is reset so nothing local is pushed over it. A new account,
+ * and an account that has records but no settings document yet, keep the phone's stamp, because then
+ * the phone is the one that creates the document. Resetting the stamp there would leave the document
+ * uncreated until the next settings edit, and the Windows app waiting for it.
+ */
+fun firstSyncSettingsStamp(cloud: CloudArea, localStamp: Long, settingsDoc: Boolean = cloud == CloudArea.HAS_DATA): Long =
+    if (cloud == CloudArea.HAS_DATA && settingsDoc) 0L else localStamp
 
 const val SET_ASIDE_PREFIX = "set-aside-"
 
@@ -153,8 +163,27 @@ data class SetAsideBlob(
     val shopGroups: List<String> = emptyList(),
     val learnTopics: List<String> = emptyList(),
     val shopLists: List<ShopList> = emptyList(),
-    val taskLists: List<TaskList> = emptyList()
+    val taskLists: List<TaskList> = emptyList(),
+    // The settings that name the lists and groups above (icons per name, list order, default list).
+    val groupIcons: Map<String, String> = emptyMap(),
+    val shopGroupOrder: List<String> = emptyList(),
+    val shopDefaultGroup: String = "",
+    val shopDefaultListId: Long? = null
 )
+
+/**
+ * The settings fields that carry the names of a person's lists and groups. They ride the settings
+ * document, so a set-aside must clear them together with the lists; left behind, the first account's
+ * list names would be uploaded into the second account's settings.
+ */
+fun withoutListNames(s: AppSettings): AppSettings = s.copy(
+    tasksGroups = emptyList(), shopGroups = emptyList(), learnTopics = emptyList(),
+    shopLists = emptyList(), taskLists = emptyList(),
+    groupIcons = emptyMap(), shopGroupOrder = emptyList(), shopDefaultGroup = "", shopDefaultListId = null
+)
+
+/** A settings document is adopted only at the current sync schema and when it carries the settings. */
+fun settingsDocUsable(schemaVer: Int, json: String?): Boolean = schemaVer >= SyncRepo.SYNC_SCHEMA && !json.isNullOrBlank()
 
 /** Any record at all counts, tombstones included: an upload must never happen by assumption. */
 fun blobHasData(b: SetAsideBlob): Boolean =
@@ -193,7 +222,9 @@ data class LoginCheckResult(
     val cloud: CloudArea,
     val email: String?,
     val ownerEmail: String?,
-    val counts: String
+    val counts: String,
+    /** False when the account has records but no settings document: the phone then creates it. */
+    val settingsDoc: Boolean = cloud == CloudArea.HAS_DATA
 )
 
 object LoginGate {
@@ -215,6 +246,13 @@ object LoginGate {
     val signedOut = MutableStateFlow(0)
 
     @Volatile private var autoCheckedFor: String? = null
+    /**
+     * Counts every time the open question is withdrawn (Cancel, Sign out, the sheet dismissed, a sign-out
+     * elsewhere, a new check). A chosen step that was still reading the cloud compares it before it
+     * changes anything, so a withdrawn question can never link or upload afterwards.
+     */
+    @Volatile private var questionEpoch = 0
+    private fun withdrawQuestion() { questionEpoch++ }
     /** Set by a set-aside so the message of the check that follows still says where the data went. */
     @Volatile private var justSetAside = false
 
@@ -245,7 +283,7 @@ object LoginGate {
     private fun currentEmail(context: Context): String? = SyncAuth.currentEmail(context)
 
     /** The cloud probe; tests replace it (there is no Firestore in unit tests). */
-    @Volatile internal var probe: suspend (Context, String) -> CloudArea = ::probeCloud
+    @Volatile internal var probe: suspend (Context, String) -> CloudProbe = ::probeCloud
 
     /**
      * Once per phone, at app start and before sync may start: a phone that was already signed in with
@@ -283,7 +321,9 @@ object LoginGate {
             shops = ShopStore.shops.value, cities = CityStore.cities.value, chains = ChainStore.chains.value,
             products = ProductStore.products.value, productLinks = ProductStore.links.value,
             tasksGroups = s.tasksGroups, shopGroups = s.shopGroups, learnTopics = s.learnTopics,
-            shopLists = s.shopLists, taskLists = s.taskLists
+            shopLists = s.shopLists, taskLists = s.taskLists,
+            groupIcons = s.groupIcons, shopGroupOrder = s.shopGroupOrder,
+            shopDefaultGroup = s.shopDefaultGroup, shopDefaultListId = s.shopDefaultListId
         )
     }
 
@@ -293,18 +333,31 @@ object LoginGate {
      * Is the ID's cloud area empty? Server reads only (never the offline cache, which would call an
      * unread account "empty"). Any failure or a slow network answers UNKNOWN, so nothing is uploaded.
      */
-    suspend fun probeCloud(context: Context, uid: String): CloudArea = runCatching {
+    suspend fun probeCloud(context: Context, uid: String): CloudProbe = runCatching {
         withTimeout(20_000) {
             val root = FirebaseFirestore.getInstance().collection("users").document(uid)
-            if (root.collection("settings").document("app").get(Source.SERVER).await().exists()) return@withTimeout CloudArea.HAS_DATA
-            for (name in listOf("items", "calls", "places", "shops")) {
-                if (!root.collection(name).limit(1).get(Source.SERVER).await().isEmpty) return@withTimeout CloudArea.HAS_DATA
+            val settings = root.collection("settings").document("app").get(Source.SERVER).await()
+            if (settings.exists()) {
+                // Sync adopts a settings document only when its schema is current and it carries the
+                // settings; any other document is treated as "none yet", so the phone writes its own.
+                val usable = settingsDocUsable(
+                    runCatching { settings.getLong("schemaVer")?.toInt() ?: 0 }.getOrDefault(0),
+                    runCatching { settings.getString("json") }.getOrNull()
+                )
+                if (!usable) Logger.e(context, "LOGIN", null, "the account's settings document cannot be adopted; this phone will write its own")
+                return@withTimeout CloudProbe(CloudArea.HAS_DATA, usable)
             }
-            CloudArea.EMPTY
+            for (name in listOf("items", "calls", "places", "shops")) {
+                if (!root.collection(name).limit(1).get(Source.SERVER).await().isEmpty) {
+                    Logger.e(context, "LOGIN", null, "the account has records but no settings document; this phone will create it")
+                    return@withTimeout CloudProbe(CloudArea.HAS_DATA, settingsDoc = false)
+                }
+            }
+            CloudProbe(CloudArea.EMPTY)
         }
     }.getOrElse {
         Logger.e(context, "LOGIN", it, "the cloud area could not be read; nothing is uploaded")
-        CloudArea.UNKNOWN
+        CloudProbe(CloudArea.UNKNOWN)
     }
 
     /** Runs the check. A and C continue by themselves; B, D, F and G open the sheet. */
@@ -317,10 +370,13 @@ object LoginGate {
             var recheck = false
             try {
                 val device = classifyDevice(deviceHasData(), linkedUid(app), uid)
-                val cloud = if (needsCloudCheck(device)) probe(app, uid) else CloudArea.UNKNOWN
+                val probed = if (needsCloudCheck(device)) probe(app, uid) else CloudProbe(CloudArea.UNKNOWN)
+                val cloud = probed.area
                 if (currentUid() != uid) return@launch          // the session changed while the check ran
                 val outcome = decideLogin(device, cloud)
-                val result = LoginCheckResult(outcome, device, cloud, currentEmail(app), linkedEmail(app), countsText(snapshot()))
+                val result = LoginCheckResult(
+                    outcome, device, cloud, currentEmail(app), linkedEmail(app), countsText(snapshot()), probed.settingsDoc
+                )
                 Logger.e(app, "LOGIN", null, "check for ${shortEmail(result.email)}: device=$device cloud=$cloud outcome=$outcome")
                 when (outcome) {
                     LoginOutcome.NORMAL_SYNC -> { waiting.value = false; SyncRepo.startIfEnabled(app) }
@@ -355,12 +411,19 @@ object LoginGate {
                 // settings can win the first exchange. No answer = nothing is uploaded.
                 if (choice == LoginChoice.BACKUP_AND_MERGE && result.cloud == CloudArea.UNKNOWN) {
                     val uid = currentUid() ?: return@launch
-                    val cloud = probe(app, uid)
-                    if (cloud == CloudArea.UNKNOWN) {
+                    val epoch = questionEpoch
+                    val probed = probe(app, uid)
+                    // The read takes time. Cancel, Sign out, a dismissed sheet or a different Google ID in
+                    // the meantime withdraws the choice: nothing is backed up, linked or uploaded.
+                    if (questionEpoch != epoch || currentUid() != uid) {
+                        Logger.e(app, "LOGIN", null, "the question was withdrawn while the cloud was read; $choice was not carried out")
+                        return@launch
+                    }
+                    if (probed.area == CloudArea.UNKNOWN) {
                         pending.value = result.copy(outcome = LoginOutcome.CHECK_FAILED)
                         return@launch
                     }
-                    result = result.copy(cloud = cloud)
+                    result = result.copy(cloud = probed.area, settingsDoc = probed.settingsDoc)
                 }
                 recheck = finish(app, result, choice) == Done.RECHECK
             } catch (t: Throwable) {
@@ -410,7 +473,7 @@ object LoginGate {
             LoginChoice.LINK_ONLY -> Unit
         }
         // The account already has data: its settings (and the lists they carry) win the first exchange.
-        SyncRepo.primeFirstSync(firstSyncSettingsStamp(check.cloud, SettingsStore.s.value.settingsUpdatedAt))
+        SyncRepo.primeFirstSync(firstSyncSettingsStamp(check.cloud, SettingsStore.s.value.settingsUpdatedAt, check.settingsDoc))
         link(context, uid, currentEmail(context))
         pending.value = null
         val line = when (check.outcome) {
@@ -430,6 +493,7 @@ object LoginGate {
 
     /** "Cancel" in B, D, F: Cloud sync is switched off; the Google sign-in (PIN recovery, calendar) stays. */
     fun cancel(context: Context) {
+        withdrawQuestion()
         pending.value = null
         runCatching {
             SettingsStore.update { it.copy(cloudSync = false) }
@@ -441,6 +505,7 @@ object LoginGate {
 
     /** "Sign out" in G. */
     fun signOut(context: Context) {
+        withdrawQuestion()
         pending.value = null
         runCatching { SyncAuth.signOut(context); GoogleSync.signOut(context) }
             .onFailure { Logger.e(context, "LOGIN", it, "sign-out after a failed check failed") }
@@ -452,16 +517,18 @@ object LoginGate {
 
     /** "Try again" in G and "Check this account" in Settings. */
     fun retry(context: Context) {
+        withdrawQuestion()
         pending.value = null
         autoCheckedFor = currentUid()
         runCheck(context)
     }
 
-    /** Sheet dismissed without a choice: nothing changes, sync keeps waiting. */
-    fun later() { pending.value = null }
+    /** Sheet dismissed: nothing changes (a chosen step still reading the cloud is dropped), sync keeps waiting. */
+    fun later() { withdrawQuestion(); pending.value = null }
 
     /** Signing out ends any open question; the link stays, because the data still belongs to that ID. */
     fun onSignedOut() {
+        withdrawQuestion()
         pending.value = null
         waiting.value = false
         autoCheckedFor = null
@@ -472,6 +539,7 @@ object LoginGate {
         prefs(context).edit().remove(K_UID).remove(K_EMAIL).remove(K_CHECKED).commit()
         pending.value = null; busy.value = false; notice.value = null; waiting.value = false; autoCheckedFor = null
         justSetAside = false
+        questionEpoch = 0
         probe = ::probeCloud
     }
 }
@@ -506,7 +574,11 @@ object SetAside {
             shopGroups = b.shopGroups ?: emptyList(),
             learnTopics = b.learnTopics ?: emptyList(),
             shopLists = (b.shopLists ?: emptyList()).map(::healShopList),
-            taskLists = (b.taskLists ?: emptyList()).mapNotNull { runCatching { healTaskList(it) }.getOrNull() }
+            taskLists = (b.taskLists ?: emptyList()).mapNotNull { runCatching { healTaskList(it) }.getOrNull() },
+            // Absent in copies written before these fields were kept.
+            groupIcons = b.groupIcons ?: emptyMap(),
+            shopGroupOrder = b.shopGroupOrder ?: emptyList(),
+            shopDefaultGroup = b.shopDefaultGroup ?: ""
         )
     }.getOrNull()
 
@@ -547,7 +619,8 @@ object SetAside {
     /**
      * Clears every record on the phone after the copy is safe. Alarms of the removed records are
      * cancelled first (every armed type, the same lists delete uses), geofences are re-registered from
-     * the now-empty stores, and calendar events Remindly wrote are removed. Preferences stay.
+     * the now-empty stores, and calendar events Remindly wrote are removed. Preferences stay, except the
+     * ones that name the removed lists and groups (icons, list order, default list): those go with them.
      */
     fun clearDevice(context: Context) {
         val items = ItemStore.items.value
@@ -569,9 +642,8 @@ object SetAside {
         CityStore.replaceAll(emptyList())
         ChainStore.replaceAll(emptyList())
         ProductStore.replaceAll(emptyList(), emptyList())
-        SettingsStore.update {
-            it.copy(tasksGroups = emptyList(), shopGroups = emptyList(), learnTopics = emptyList(), shopLists = emptyList(), taskLists = emptyList())
-        }
+        // Lists, groups and every setting that names them (icons, order, default list).
+        SettingsStore.update { withoutListNames(it) }
         runCatching {
             AlarmScheduler.rescheduleAll(context)
             Geofencer.registerAll(context)
@@ -597,6 +669,13 @@ object SetAside {
             ChainStore.replaceAll(mergeLatest(ChainStore.chains.value, blob.chains, { it.id }, { it.updatedAt }))
             val links = (ProductStore.links.value + blob.productLinks).associateBy { it.productId to it.shopId }.values.toList()
             ProductStore.replaceAll(mergeLatest(ProductStore.products.value, blob.products, { it.id }, { it.updatedAt }), links)
+            // Icons of groups that are not lists, and the default list, come back too. What the phone
+            // has now wins; list order and list icons are rebuilt from the list records themselves.
+            SettingsStore.update { s ->
+                val default = s.shopDefaultListId
+                    ?: blob.shopDefaultListId?.takeIf { id -> liveLists(s.shopLists).any { it.id == id } }
+                mirrorListsIntoSettings(s.copy(groupIcons = blob.groupIcons + s.groupIcons, shopDefaultListId = default))
+            }
             Geofencer.registerAll(context)
             runCatching { RemindlyWidget.refresh(context); TodayWidget.refresh(context) }
             blob
