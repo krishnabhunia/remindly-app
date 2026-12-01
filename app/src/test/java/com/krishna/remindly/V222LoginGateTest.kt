@@ -353,7 +353,7 @@ class V222LoginGateTest {
         SyncRepo.forgetProcessStateForTest()                      // the app is closed and opened again
         SyncRepo.startIfEnabled(context)                          // RemindlyApp does this at start
 
-        assertTrue("the start-up upload of the phone's settings must still be held back", SyncRepo.startupSettingsHeld)
+        assertTrue("the phone's settings must still be held back", SyncRepo.settingsHeldFor(context, "uid-first"))
         assertTrue(LoginGate.awaitingAccountSettings(context, "uid-first"))
 
         settingsArrive(AppSettings(settingsUpdatedAt = 5_000L))   // the account's settings arrive
@@ -368,7 +368,7 @@ class V222LoginGateTest {
         LoginGate.accountSettingsArrived(context)                 // what the phone remembered before: nothing
         SyncRepo.forgetProcessStateForTest()
         SyncRepo.startIfEnabled(context)
-        assertFalse(SyncRepo.startupSettingsHeld)
+        assertFalse(SyncRepo.settingsHeldFor(context, "uid-first"))
     }
 
     @Test fun theWait_isSetEvenWhenThePhonesStampWasAlreadyZero_andBelongsToOneLink() {
@@ -377,7 +377,7 @@ class V222LoginGateTest {
         cloudIs(CloudArea.HAS_DATA)
         SyncRepo.startIfEnabled(context)
         assertTrue(LoginGate.awaitingAccountSettings(context, "uid-first"))
-        assertTrue(SyncRepo.startupSettingsHeld)
+        assertTrue(SyncRepo.settingsHeldFor(context, "uid-first"))
         assertFalse(LoginGate.awaitingAccountSettings(context, "uid-second"))
         LoginGate.link(context, "uid-second", "second.id@gmail.com")
         assertFalse("a wait never outlives its link", LoginGate.awaitingAccountSettings(context, "uid-second"))
@@ -389,7 +389,79 @@ class V222LoginGateTest {
         SyncRepo.startIfEnabled(context)
         assertEquals("uid-new", LoginGate.linkedUid(context))
         assertFalse("the phone creates the settings document, so nothing holds it back", LoginGate.awaitingAccountSettings(context, "uid-new"))
-        assertFalse(SyncRepo.startupSettingsHeld)
+        assertFalse(SyncRepo.settingsHeldFor(context, "uid-new"))
+    }
+
+    // ---------------------------------------------------------------- review fix 10: a preference changed while waiting
+
+    @Test fun aPreferenceChangedBeforeTheAccountsSettingsArrive_isNotSent_andTheAccountsSettingsAreStillAdopted() {
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)                          // case C, waiting for the account's settings
+        SettingsStore.update { it.copy(shopGroupByGroup = !it.shopGroupByGroup) }   // "Group by shop" tapped meanwhile
+        val phoneStamp = SettingsStore.s.value.settingsUpdatedAt
+        assertTrue(phoneStamp > 5_000L)
+        assertTrue("nothing of the phone's settings may be sent yet", SyncRepo.settingsHeldFor(context, "uid-first"))
+
+        // The account's settings arrive with an OLDER stamp than the phone's edit, carrying the account's list and spend.
+        settingsArrive(AppSettings(settingsUpdatedAt = 5_000L, shopLists = listOf(ShopList(id = 46L, name = "Groceries", updatedAt = 5L)),
+            shopUntracked = mapOf("2026-11" to 30.0)))
+
+        val s = SettingsStore.s.value
+        assertEquals("the account's list is on the phone before anything is sent", listOf(46L), liveLists(s.shopLists).map { it.id })
+        assertEquals(mapOf("2026-11" to 30.0), s.shopUntracked)
+        assertFalse("the wait is over", SyncRepo.settingsHeldFor(context, "uid-first"))
+    }
+
+    @Test fun negativeControl_withoutTheWait_anOlderAccountDocumentIsSkipped_andThePhonesSettingsWouldGoOut() {
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        LoginGate.accountSettingsArrived(context)                 // the rule before: nothing held once sync runs
+        SettingsStore.update { it.copy(shopGroupByGroup = !it.shopGroupByGroup) }
+        assertFalse(SyncRepo.settingsHeldFor(context, "uid-first"))
+        settingsArrive(AppSettings(settingsUpdatedAt = 5_000L, shopLists = listOf(ShopList(id = 46L, name = "Groceries", updatedAt = 5L))))
+        assertTrue("the account's list never reached the phone that is about to overwrite it", SettingsStore.s.value.shopLists.isEmpty())
+    }
+
+    // ---------------------------------------------------------------- review fix 11: an open Settings page at the boundary
+
+    @Test fun discardInAnOpenSettingsPage_cannotBringThePreviousIdsDataBack() {
+        // Settings is open while the first ID's data is on the phone: this is the page's "before" snapshot.
+        SettingsStore.update {
+            it.copy(learnTopics = listOf("Physics"), groupIcons = mapOf("Physics" to "P"), shopUntracked = mapOf("2026-11" to 450.25))
+        }
+        ItemStore.upsert(oneTask())
+        val openPageSnapshot = SettingsStore.s.value
+        val before = LoginGate.accountEpoch.value
+
+        SetAside.clearDevice(context)                             // Keep separate, from that Settings page
+        assertTrue("a set-aside is an account boundary", LoginGate.accountEpoch.value > before)
+        val cleared = SettingsStore.s.value
+
+        // What the main screen does at a boundary, then what "Discard" restores from.
+        val rebased = snapshotAfterAccountChange(openPageSnapshot, cleared)!!
+        val afterDiscard = gson.toJson(Backup.settingsForSync(keepListData(rebased, cleared)))
+        assertFalse(afterDiscard.contains("Physics") || afterDiscard.contains("450.25"))
+        assertNull("no page open, nothing to rebase", snapshotAfterAccountChange(null, cleared))
+        // Negative control: Discard from the snapshot taken before the boundary puts the first ID's topic and icon back.
+        val stale = gson.toJson(Backup.settingsForSync(keepListData(openPageSnapshot, cleared)))
+        assertTrue(stale.contains("Physics"))
+        assertFalse("spend is data and is never taken from a snapshot", stale.contains("450.25"))
+    }
+
+    @Test fun linkingAndTheArrivalOfTheAccountsSettings_areAccountBoundariesToo() {
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        val before = LoginGate.accountEpoch.value
+        SyncRepo.startIfEnabled(context)                          // linked
+        val linked = LoginGate.accountEpoch.value
+        assertTrue(linked > before)
+        settingsArrive(AppSettings(settingsUpdatedAt = 5_000L))   // downloaded
+        assertTrue(LoginGate.accountEpoch.value > linked)
+        val later = LoginGate.accountEpoch.value
+        settingsArrive(AppSettings(settingsUpdatedAt = 6_000L))   // ordinary sync afterwards is not a boundary
+        assertEquals(later, LoginGate.accountEpoch.value)
     }
 
     // ---------------------------------------------------------------- review fix 4: reconcile before the merge replays
@@ -498,7 +570,7 @@ class V222LoginGateTest {
             mapOf("2026-10" to 120.0, "2026-11" to 30.0), s.shopUntracked)
         assertTrue("the merged result is stamped newer than the account's, so it is sent back", s.settingsUpdatedAt > 5_000L)
         assertTrue("the Cloud sync switch stays this phone's own", s.cloudSync)
-        assertTrue("carried once", LoginGate.takeMergeSpend(context).isEmpty())
+        assertFalse("the wait is over", LoginGate.awaitingAccountSettings(context, "uid-first"))
         // The pre-merge backup can bring the amounts back through the normal import (months the phone lacks).
         SettingsStore.update { it.copy(shopUntracked = emptyMap()) }
         Backup.mergeData(context, Backup.parseData(backup)!!)
@@ -511,18 +583,6 @@ class V222LoginGateTest {
         settingsArrive(AppSettings(settingsUpdatedAt = 5_000L, shopUntracked = mapOf("2026-11" to 30.0)))
         assertEquals(mapOf("2026-11" to 30.0), SettingsStore.s.value.shopUntracked)
         assertEquals(5_000L, SettingsStore.s.value.settingsUpdatedAt)
-    }
-
-    @Test fun theSpendKeptForAMerge_neverReachesADifferentGoogleId() {
-        ItemStore.upsert(oneTask())
-        SettingsStore.update { it.copy(shopUntracked = mapOf("2026-10" to 120.0)) }
-        signIn("uid-first", "first.id@gmail.com")
-        cloudIs(CloudArea.HAS_DATA)
-        SyncRepo.startIfEnabled(context)
-        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.BACKUP_AND_MERGE)
-        assertEquals("uid-first", LoginGate.linkedUid(context))
-        LoginGate.link(context, "uid-second", "second.id@gmail.com")   // any change of the link
-        assertTrue(LoginGate.takeMergeSpend(context).isEmpty())
     }
 
     @Test fun dataBackups_carryTheUntrackedSpend_andOlderFilesLeaveItAlone() {

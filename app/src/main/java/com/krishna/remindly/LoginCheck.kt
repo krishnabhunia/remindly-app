@@ -235,6 +235,13 @@ fun callRearms(r: CallReminder, now: Long): List<Pair<Int, Long>> {
     return out
 }
 
+/**
+ * An open Settings page keeps a snapshot to offer "Discard". After an account boundary that snapshot
+ * describes the previous state, so it is replaced by the current settings (null stays null: no page open).
+ */
+fun snapshotAfterAccountChange(snapshot: AppSettings?, current: AppSettings): AppSettings? =
+    if (snapshot == null) null else current
+
 /** A settings document is adopted only at the current sync schema and when it carries the settings. */
 fun settingsDocUsable(schemaVer: Int, json: String?): Boolean = schemaVer >= SyncRepo.SYNC_SCHEMA && !json.isNullOrBlank()
 
@@ -285,7 +292,6 @@ object LoginGate {
     private const val K_UID = "linkedUid"
     private const val K_EMAIL = "linkedEmail"
     private const val K_CHECKED = "linkChecked"
-    private const val K_MERGE_SPEND = "mergeSpend"       // the phone's untracked spend, until the first exchange of a merge
     private const val K_AWAIT_SETTINGS = "awaitSettings" // the uid whose settings document must arrive before the phone sends its own
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -297,6 +303,14 @@ object LoginGate {
     val notice = MutableStateFlow<String?>(null)
     /** True while sync is waiting for the account to be checked (Settings shows "Check this account"). */
     val waiting = MutableStateFlow(false)
+    /**
+     * Counts account boundaries: data set aside, the phone linked to a Google ID, the account's settings
+     * downloaded. A Settings page that is open took its "before" snapshot on the other side of the
+     * boundary; the main screen follows this and rebases the snapshot, so "Discard" cannot bring the
+     * previous state (another ID's topics, icons or spend) back.
+     */
+    val accountEpoch = MutableStateFlow(0)
+    fun accountBoundary() { accountEpoch.value = accountEpoch.value + 1 }
     /** Counts sign-outs done from the failed-check sheet, so an open Settings page can follow. */
     val signedOut = MutableStateFlow(0)
 
@@ -328,7 +342,6 @@ object LoginGate {
         runCatching {
             prefs(context).edit().apply {
                 if (uid.isNullOrEmpty()) { remove(K_UID); remove(K_EMAIL) } else { putString(K_UID, uid); putString(K_EMAIL, email ?: "") }
-                remove(K_MERGE_SPEND)          // belongs to one merge into one ID; never carried across a link change
                 remove(K_AWAIT_SETTINGS)       // a wait belongs to one link too
                 putBoolean(K_CHECKED, true)
             }.commit()
@@ -338,28 +351,6 @@ object LoginGate {
 
     private fun currentUid(): String? = SyncAuth.current()
     private fun currentEmail(context: Context): String? = SyncAuth.currentEmail(context)
-
-    /**
-     * "Merge both" into an account that has settings: the account's settings win the first exchange, so
-     * the phone's untracked spend is kept here (device-only, survives a restart) until that exchange
-     * merges it back. [link] clears it, so it can never reach a different Google ID.
-     */
-    private fun keepMergeSpend(context: Context, spend: Map<String, Double>) {
-        if (spend.isEmpty()) return
-        runCatching { prefs(context).edit().putString(K_MERGE_SPEND, gson.toJson(spend)).commit() }
-            .onFailure { Logger.e(context, "LOGIN", it, "the phone's untracked spend could not be kept for the merge; it is in the pre-merge backup") }
-    }
-
-    /** Read once by the first settings exchange after a merge; empty when there is nothing to carry. */
-    fun takeMergeSpend(context: Context): Map<String, Double> {
-        val p = prefs(context)
-        val raw = p.getString(K_MERGE_SPEND, null) ?: return emptyMap()
-        p.edit().remove(K_MERGE_SPEND).commit()
-        val type = object : com.google.gson.reflect.TypeToken<Map<String, Double>>() {}.type
-        return runCatching { gson.fromJson<Map<String, Double>>(raw, type) ?: emptyMap() }
-            .getOrElse { Logger.e(context, "LOGIN", it, "the kept untracked spend could not be read; it is in the pre-merge backup"); emptyMap() }
-            .filterValues { it.isFinite() && it > 0.0 }
-    }
 
     /**
      * Linked to an account whose settings must win the first exchange: remembered on the phone, because
@@ -606,14 +597,13 @@ object LoginGate {
         }
         // The account already has data: its settings (and the lists they carry) win the first exchange.
         val accountWins = accountSettingsWinFirst(check.cloud, check.settingsDoc)
-        val spend = SettingsStore.s.value.shopUntracked
         SyncRepo.primeFirstSync(accountWins)
         link(context, uid, currentEmail(context))
-        if (accountWins) {
-            awaitAccountSettings(context, uid)       // survives the app being closed before they arrive
-            // ... but the phone's untracked spend is data, not a setting: keep it for that first exchange.
-            if (choice == LoginChoice.BACKUP_AND_MERGE) keepMergeSpend(context, spend)
-        }
+        // Saved on the phone: until the account's settings arrive nothing of the phone's settings is sent,
+        // also after the app is closed or a preference is changed. The phone's untracked spend stays in its
+        // settings meanwhile and is merged in at that first exchange (see SyncRepo.applySettings).
+        if (accountWins) awaitAccountSettings(context, uid)
+        accountBoundary()
         pending.value = null
         val line = when (check.outcome) {
             LoginOutcome.START_FRESH -> "New account. Starting fresh; sync is on."
@@ -679,7 +669,7 @@ object LoginGate {
         pending.value = null; busy.value = false; notice.value = null; waiting.value = false; autoCheckedFor = null
         justSetAside = false
         questionEpoch = 0
-        prefs(context).edit().remove(K_MERGE_SPEND).remove(K_AWAIT_SETTINGS).commit()
+        prefs(context).edit().remove(K_AWAIT_SETTINGS).commit()
         probe = ::probeCloud
         readAccount = SyncRepo::readAccountRecords
     }
@@ -794,6 +784,7 @@ object SetAside {
             Geofencer.registerAll(context)
         }.onFailure { Logger.e(context, "LOGIN", it, "alarms or geofences could not be refreshed after a set-aside") }
         runCatching { RemindlyWidget.refresh(context); TodayWidget.refresh(context) }
+        LoginGate.accountBoundary()
     }
 
     /** Brings a copy back by merging (latest wins per id); nothing on the phone is removed. */

@@ -278,9 +278,9 @@ object SyncRepo {
         }
     }
 
-    /** v2.22: true while the start-up upload of the phone's settings is held back for the account's own. */
-    internal val startupSettingsHeld: Boolean
-        get() = seenSettings == runCatching { SettingsStore.s.value.settingsUpdatedAt }.getOrDefault(0L)
+    /** v2.22: true while every upload of the phone's settings is held back for the account's own. */
+    internal fun settingsHeldFor(context: Context, uid: String?): Boolean =
+        runCatching { LoginGate.awaitingAccountSettings(context, uid) }.getOrDefault(false)
 
     /** Tests only: what a new app process starts with (nothing remembered in memory). */
     internal fun forgetProcessStateForTest() {
@@ -339,8 +339,15 @@ object SyncRepo {
             if (e != null) { Logger.e(context, "SYNC", e, "settings listen").also { Degrades.raise(context, Degrades.SYNC, "settings listen failed") }; return@addSnapshotListener }
             val doc = snap ?: return@addSnapshotListener
             val rv = verOf(doc)
-            // The server says there is no settings document this phone would adopt: stop waiting for one.
-            if ((!doc.exists() || rv < SYNC_SCHEMA) && !doc.metadata.isFromCache) runCatching { LoginGate.accountSettingsArrived(context) }
+            // The server says there is no settings document this phone would adopt: stop waiting for one,
+            // and send the phone's settings, which were held back for it.
+            fun stopWaiting() {
+                if (doc.metadata.isFromCache || !LoginGate.awaitingAccountSettings(context, uid)) return
+                LoginGate.accountSettingsArrived(context)
+                seenSettings = -1L
+                pushSettings(context, SettingsStore.s.value)
+            }
+            if (!doc.exists() || rv < SYNC_SCHEMA) runCatching { stopWaiting() }
             if (rv < SYNC_SCHEMA) {
                 // v1.70 (Q10): a fresh or older install carries DEFAULT settings with a fresh
                 // timestamp. Adopting it would reset this device's preferences wholesale, so a
@@ -352,7 +359,8 @@ object SyncRepo {
                 )
                 return@addSnapshotListener
             }
-            val remote = decodeSettings(doc.getString("json")) ?: return@addSnapshotListener
+            val remote = decodeSettings(doc.getString("json"))
+            if (remote == null) { runCatching { stopWaiting() }; return@addSnapshotListener }   // unreadable: nothing to wait for
             applySettings(context, remote)
         }
     }
@@ -433,15 +441,17 @@ object SyncRepo {
     }
 
     private fun applySettings(context: Context, remoteIn: AppSettings) {
-        // The account's settings are here: the wait set at the link is over (see startIfEnabled).
-        runCatching { LoginGate.accountSettingsArrived(context) }
+        // v2.22: true while this phone was linked to an account whose settings must win the first exchange
+        // and they have not arrived yet. Then they are adopted whatever the stamps say: a preference
+        // changed on the phone in the meantime has a newer stamp, and must not make the phone skip them.
+        val awaited = runCatching { LoginGate.awaitingAccountSettings(context, SyncAuth.current()) }.getOrDefault(false)
         val local = SettingsStore.s.value
         // v2.11 (N48): a pre-43 device's doc misses the new Booleans (Gson → false) — restore defaults.
         val remote = SettingsStore.migrate(remoteIn)
         // List data merges independently of the preference document's timestamp. An older
         // preferences snapshot can still carry a newer list edit or deletion.
         val taskLists = mergeTaskLists(local.taskLists, remote.taskLists)
-        if (remoteIn.settingsUpdatedAt <= local.settingsUpdatedAt) {
+        if (!awaited && remoteIn.settingsUpdatedAt <= local.settingsUpdatedAt) {
             if (taskLists != local.taskLists) {
                 SettingsStore.update { current -> mirrorTaskListsIntoSettings(current.copy(taskLists = taskLists)) }
                 TaskListStore.reconcile(context)
@@ -459,15 +469,14 @@ object SyncRepo {
             shopGroups = (local.shopGroups + remote.shopGroups).distinct(),
             learnTopics = (local.learnTopics + remote.learnTopics).distinct()
         ).let { m ->
-            // v2.22 (review fix): after "Merge both" the phone's untracked spend must not vanish when the
-            // account's settings are adopted. Months only the phone had are kept; for a month both have,
-            // the account's amount stands (the phone's amount is in the pre-merge backup).
-            val carried = runCatching { LoginGate.takeMergeSpend(context) }
-                .onFailure { Logger.e(context, "SYNC", it, "the phone's untracked spend could not be carried into the merge; it is in the pre-merge backup") }
-                .getOrDefault(emptyMap())
-            if (carried.isEmpty()) m else m.copy(shopUntracked = carried + remote.shopUntracked)
+            // v2.22 (review fix): at the first exchange after a link the phone's untracked spend must not
+            // vanish (after "Merge both" it holds the phone's own amounts). Months only the phone has are
+            // kept; for a month both have, the account's amount stands (the phone's is in the pre-merge backup).
+            if (awaited) m.copy(shopUntracked = local.shopUntracked + remote.shopUntracked) else m
         }
         seenSettings = remote.settingsUpdatedAt
+        // The account's settings are in: uploads are released (see pushSettings) before the merged result is stored.
+        if (awaited) runCatching { LoginGate.accountSettingsArrived(context) }
         // A merged result the account does not have yet is stamped newer, so it is sent back.
         if (taskLists != remote.taskLists || merged.shopUntracked != remote.shopUntracked) SettingsStore.applyRemote(merged.copy(
             settingsUpdatedAt = maxOf(System.currentTimeMillis(), local.settingsUpdatedAt, remote.settingsUpdatedAt)
@@ -477,6 +486,8 @@ object SyncRepo {
         ShopListStore.reconcile(context)   // v2.11 (N48): heal duplicate names, stamp items, re-mirror
         TaskListStore.reconcile(context)
         ShopListStore.rescheduleShoppingDays(context)
+        // Open Settings pages took their snapshot before this; "Discard" must not put that back over it.
+        if (awaited) runCatching { LoginGate.accountBoundary() }
     }
 
     // ---------------------------------------------------------------- local -> remote
@@ -549,6 +560,10 @@ object SyncRepo {
 
     private fun pushSettings(context: Context, s: AppSettings) {
         val uid = gatedUid(context) ?: return
+        // v2.22 (review fix): while the account's settings are awaited NOTHING of the phone's settings is
+        // sent, also not after a preference is changed in the meantime. Not marked as sent, so the latest
+        // state goes out once the wait is over.
+        if (settingsHeldFor(context, uid)) return
         if (seenSettings == s.settingsUpdatedAt) return
         seenSettings = s.settingsUpdatedAt
         val payload = Backup.settingsForSync(s)

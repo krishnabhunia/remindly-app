@@ -228,6 +228,16 @@ fun MainScaffold(initialTab: Int) {
     var pendingDiff by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
     // v2.00 (N31): Shop Settings leave-guard — same snapshot/diff/popup as Task-mode Settings.
     var shopSettingsSnapshot by remember { mutableStateOf<AppSettings?>(null) }
+    // v2.22 (login check): data set aside, a Google ID linked or the account's settings downloaded while a
+    // settings page is open. Its snapshot then describes the state BEFORE that, and "Discard" would put the
+    // previous account's topics, icons and spend back (and sync would upload them). Rebase every open one.
+    val accountEpoch by LoginGate.accountEpoch.collectAsState()
+    LaunchedEffect(accountEpoch) {
+        val now = SettingsStore.s.value
+        settingsSnapshot = snapshotAfterAccountChange(settingsSnapshot, now)
+        shopSettingsSnapshot = snapshotAfterAccountChange(shopSettingsSnapshot, now)
+        gearSnapshot = snapshotAfterAccountChange(gearSnapshot, now)
+    }
     var pendingShopTab by remember { mutableStateOf<Int?>(null) }
     var pendingMode by remember { mutableStateOf<String?>(null) }
 

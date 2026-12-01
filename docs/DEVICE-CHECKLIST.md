@@ -256,6 +256,12 @@ LC29 ☐ ANDROID, review fix: as "first" make a weekly call reminder due in 10 m
 LC30 ☐ ANDROID, review fix: aeroplane mode ON right after "Found your data. Downloading…" appears on an empty
       phone signed in as "first", then swipe the app away, aeroplane mode OFF, open the app. EXPECT: the lists
       and settings of "first" arrive on the phone, and on another device of "first" no list is lost.
+LC31 ☐ ANDROID, review fix: open Settings as "first" (who has a Learn topic and a group icon), sign in as
+      "second" there → Keep separate. Change one switch, leave Settings, tap Discard. EXPECT: no topic or icon
+      of "first" comes back, here or on another device signed in as "second".
+LC32 ☐ ANDROID, review fix: empty phone, aeroplane mode ON, sign-in already done as "first" and sheet answered
+      earlier is not possible offline, so: sign in as "first" online and IMMEDIATELY flip one Settings switch.
+      EXPECT: the lists of "first" still arrive, and no list is lost on another device of "first".
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 
