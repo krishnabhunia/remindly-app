@@ -311,6 +311,12 @@ object LoginGate {
      */
     val accountEpoch = MutableStateFlow(0)
     fun accountBoundary() { accountEpoch.value = accountEpoch.value + 1 }
+    /**
+     * Counts set-asides. Every open editor, dialog and Undo on screen holds a copy of a record that was
+     * just removed, and "Save" would write it back into the newly linked account. The main screen is
+     * rebuilt from scratch when this changes, so nothing that was open survives a set-aside.
+     */
+    val setAsideEpoch = MutableStateFlow(0)
     /** Counts sign-outs done from the failed-check sheet, so an open Settings page can follow. */
     val signedOut = MutableStateFlow(0)
 
@@ -784,6 +790,8 @@ object SetAside {
             Geofencer.registerAll(context)
         }.onFailure { Logger.e(context, "LOGIN", it, "alarms or geofences could not be refreshed after a set-aside") }
         runCatching { RemindlyWidget.refresh(context); TodayWidget.refresh(context) }
+        ShopCompletePrompt.clear()       // a checkout prompt holds the item it was opened for
+        LoginGate.setAsideEpoch.value = LoginGate.setAsideEpoch.value + 1
         LoginGate.accountBoundary()
     }
 

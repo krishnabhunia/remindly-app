@@ -463,8 +463,12 @@ class V222LoginGateTest {
         val openPageSnapshot = SettingsStore.s.value
         val before = LoginGate.accountEpoch.value
 
+        val screens = LoginGate.setAsideEpoch.value
+        ShopCompletePrompt.request(oneTask())                     // a checkout prompt open for one of its items
         SetAside.clearDevice(context)                             // Keep separate, from that Settings page
         assertTrue("a set-aside is an account boundary", LoginGate.accountEpoch.value > before)
+        assertTrue("... and makes the main screen start over, closing every open editor", LoginGate.setAsideEpoch.value > screens)
+        assertNull("no prompt keeps a removed item", ShopCompletePrompt.pending.value)
         val cleared = SettingsStore.s.value
 
         // What the main screen does at a boundary, then what "Discard" restores from.

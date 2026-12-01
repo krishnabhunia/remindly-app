@@ -266,6 +266,10 @@ LC33 ☐ WINDOWS, review fix: tick a call back Done so the snackbar shows Undo, 
       first ID comes back.
 LC34 ☐ ANDROID, review fix: tick a whole group Done (the "N items → Done · Undo" bar shows), then sign in as a
       different ID → Keep separate. EXPECT: the Undo bar is gone and the lists stay empty.
+LC35 ☐ ANDROID, review fix: phone with data not linked to any ID, Cloud sync ON, signed in as a new ID with the
+      question postponed (sheet swiped away). Close and reopen the app and at once open a task for editing.
+      When the sheet appears choose Start blank. EXPECT: the editor is closed, you are on the same tab, the
+      lists are empty; no task of the earlier data can be saved back.
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 

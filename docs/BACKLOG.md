@@ -118,6 +118,14 @@ REVIEW FIXES, ROUND 7 (automated review of commit 6d55406; one finding, confirme
 
 Test for round 7 (Android, 1 added, 709 in total): a cached copy is shown and keeps the hold; the server copy releases it.
 
+REVIEW FIXES, ROUND 8 (automated review of commit 31cdc53: code review without findings; security review one finding, confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 14 | P2 — an editor that is open when data is set aside (the check can finish while one is open at app start) keeps a copy of its record; `editorSaveBase` falls back to that copy when the live record is gone, so Save writes it into the newly linked account | `editorSaveBase(snapshot, live) = live ?: snapshot`; editors live in `remember` state all over the screens | ⚑ After a set-aside the whole main screen is composed again (`key(LoginGate.setAsideEpoch)` around `MainScaffold`): every open editor, dialog, Undo bar and settings snapshot is dropped in one place. The checkout prompt, which holds its item outside the screen, is cleared too. The person stays on the tab they were on |
+
+No unit test reaches the Compose tree; the test asserts the counter and the prompt. Device check LC35.
+
 Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.

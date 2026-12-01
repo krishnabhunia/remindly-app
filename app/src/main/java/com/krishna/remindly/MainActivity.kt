@@ -155,8 +155,13 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             RemindlyTheme {
-                NotifyCard()   // v1.81 (Q15): shown when a Notify tap asked for an item
-                MainScaffold(openTab)
+                // v2.22 (login check): after a set-aside the whole screen is built again. An editor, dialog or
+                // Undo that was open holds a copy of a removed record and would save it into the new account.
+                val setAsides by LoginGate.setAsideEpoch.collectAsState()
+                androidx.compose.runtime.key(setAsides) {
+                    NotifyCard()   // v1.81 (Q15): shown when a Notify tap asked for an item
+                    MainScaffold(openTab)
+                }
                 LoginCheckHost()   // v2.22: the login-check sheets (cases B, D, F, G), wherever the person is
             }
         }
