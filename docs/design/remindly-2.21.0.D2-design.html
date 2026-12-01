@@ -302,6 +302,7 @@ pre.tree .c{color:var(--ink3)}
 <tr><td class="n">9</td><td>Android</td><td>An account that has records but no settings document (filled by Windows only)</td><td>The phone writes the settings document on its first sync. "The account's settings arrive first" (row 2) applies only when the account has a settings document</td><td>Review finding on PR #33: otherwise the document stayed missing and Windows kept reporting "Cloud list settings are not initialized"</td></tr>
 <tr><td class="n">10</td><td>Android</td><td>Cancel, Sign out or a dismissed sheet while a confirmed merge is still reading the cloud</td><td>The merge is dropped: no backup, no link, no upload. The next check asks again</td><td>Review finding on PR #33: the merge used to finish after Cancel</td></tr>
 <tr><td class="n">11</td><td>Android</td><td>What a set-aside clears besides lists and records</td><td>Also the settings that name them: group and list icons, the list order, the default list. They are saved in the set-aside copy and come back on Restore. Windows already cleared them</td><td>Review finding on PR #33: the first ID's list names would have been uploaded in the second ID's settings</td></tr>
+<tr><td class="n">12</td><td>Android</td><td>Untracked spend per month (entered at "Trip done")</td><td>A set-aside moves it into the set-aside copy and clears it on the phone. Restore returns months the phone lacks. The calendar choice stays, as a phone preference</td><td>Decided 01-Dec-2026 (questions 22 and 23): spend is the person's data, not a preference</td></tr>
 </table>
 </div>
 

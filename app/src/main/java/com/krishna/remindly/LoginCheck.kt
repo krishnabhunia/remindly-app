@@ -168,7 +168,9 @@ data class SetAsideBlob(
     val groupIcons: Map<String, String> = emptyMap(),
     val shopGroupOrder: List<String> = emptyList(),
     val shopDefaultGroup: String = "",
-    val shopDefaultListId: Long? = null
+    val shopDefaultListId: Long? = null,
+    // Untracked spend per month ("yyyy-MM" → amount) entered at "Trip done": the person's data, not a preference.
+    val shopUntracked: Map<String, Double> = emptyMap()
 )
 
 /**
@@ -182,6 +184,13 @@ fun withoutListNames(s: AppSettings): AppSettings = s.copy(
     groupIcons = emptyMap(), shopGroupOrder = emptyList(), shopDefaultGroup = "", shopDefaultListId = null
 )
 
+/**
+ * Everything in the settings that belongs to the person rather than to the phone: the lists and their
+ * names, and the untracked spend per month. A set-aside clears all of it (the copy keeps it), so none
+ * of the first account's data rides the settings document into the second account.
+ */
+fun withoutAccountData(s: AppSettings): AppSettings = withoutListNames(s).copy(shopUntracked = emptyMap())
+
 /** A settings document is adopted only at the current sync schema and when it carries the settings. */
 fun settingsDocUsable(schemaVer: Int, json: String?): Boolean = schemaVer >= SyncRepo.SYNC_SCHEMA && !json.isNullOrBlank()
 
@@ -189,7 +198,7 @@ fun settingsDocUsable(schemaVer: Int, json: String?): Boolean = schemaVer >= Syn
 fun blobHasData(b: SetAsideBlob): Boolean =
     b.items.isNotEmpty() || b.calls.isNotEmpty() || b.places.isNotEmpty() || b.shops.isNotEmpty() ||
         b.cities.isNotEmpty() || b.chains.isNotEmpty() || b.products.isNotEmpty() || b.productLinks.isNotEmpty() ||
-        b.shopLists.isNotEmpty() || b.taskLists.isNotEmpty()
+        b.shopLists.isNotEmpty() || b.taskLists.isNotEmpty() || b.shopUntracked.isNotEmpty()
 
 /** "42 items, 6 call reminders and 3 lists" for the sheet, counting what is live. */
 fun countsText(b: SetAsideBlob): String {
@@ -323,7 +332,8 @@ object LoginGate {
             tasksGroups = s.tasksGroups, shopGroups = s.shopGroups, learnTopics = s.learnTopics,
             shopLists = s.shopLists, taskLists = s.taskLists,
             groupIcons = s.groupIcons, shopGroupOrder = s.shopGroupOrder,
-            shopDefaultGroup = s.shopDefaultGroup, shopDefaultListId = s.shopDefaultListId
+            shopDefaultGroup = s.shopDefaultGroup, shopDefaultListId = s.shopDefaultListId,
+            shopUntracked = s.shopUntracked
         )
     }
 
@@ -578,7 +588,8 @@ object SetAside {
             // Absent in copies written before these fields were kept.
             groupIcons = b.groupIcons ?: emptyMap(),
             shopGroupOrder = b.shopGroupOrder ?: emptyList(),
-            shopDefaultGroup = b.shopDefaultGroup ?: ""
+            shopDefaultGroup = b.shopDefaultGroup ?: "",
+            shopUntracked = b.shopUntracked ?: emptyMap()
         )
     }.getOrNull()
 
@@ -620,7 +631,8 @@ object SetAside {
      * Clears every record on the phone after the copy is safe. Alarms of the removed records are
      * cancelled first (every armed type, the same lists delete uses), geofences are re-registered from
      * the now-empty stores, and calendar events Remindly wrote are removed. Preferences stay, except the
-     * ones that name the removed lists and groups (icons, list order, default list): those go with them.
+     * ones that name the removed lists and groups (icons, list order, default list) and the untracked
+     * spend per month: those belong to the person and go with the records.
      */
     fun clearDevice(context: Context) {
         val items = ItemStore.items.value
@@ -642,8 +654,8 @@ object SetAside {
         CityStore.replaceAll(emptyList())
         ChainStore.replaceAll(emptyList())
         ProductStore.replaceAll(emptyList(), emptyList())
-        // Lists, groups and every setting that names them (icons, order, default list).
-        SettingsStore.update { withoutListNames(it) }
+        // Lists, groups, every setting that names them (icons, order, default list) and the untracked spend.
+        SettingsStore.update { withoutAccountData(it) }
         runCatching {
             AlarmScheduler.rescheduleAll(context)
             Geofencer.registerAll(context)
@@ -669,12 +681,18 @@ object SetAside {
             ChainStore.replaceAll(mergeLatest(ChainStore.chains.value, blob.chains, { it.id }, { it.updatedAt }))
             val links = (ProductStore.links.value + blob.productLinks).associateBy { it.productId to it.shopId }.values.toList()
             ProductStore.replaceAll(mergeLatest(ProductStore.products.value, blob.products, { it.id }, { it.updatedAt }), links)
-            // Icons of groups that are not lists, and the default list, come back too. What the phone
-            // has now wins; list order and list icons are rebuilt from the list records themselves.
+            // Icons of groups that are not lists, the default list and the untracked spend come back too.
+            // What the phone has now wins (a month the phone already has keeps the phone's amount, so
+            // restoring twice never adds up); list order and list icons are rebuilt from the list records.
             SettingsStore.update { s ->
                 val default = s.shopDefaultListId
                     ?: blob.shopDefaultListId?.takeIf { id -> liveLists(s.shopLists).any { it.id == id } }
-                mirrorListsIntoSettings(s.copy(groupIcons = blob.groupIcons + s.groupIcons, shopDefaultListId = default))
+                mirrorListsIntoSettings(
+                    s.copy(
+                        groupIcons = blob.groupIcons + s.groupIcons, shopDefaultListId = default,
+                        shopUntracked = blob.shopUntracked + s.shopUntracked
+                    )
+                )
             }
             Geofencer.registerAll(context)
             runCatching { RemindlyWidget.refresh(context); TodayWidget.refresh(context) }

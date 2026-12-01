@@ -235,6 +235,10 @@ LC22 ☐ ANDROID, review fix: phone holds data of "first", sign in as "second", 
 LC23 ☐ ANDROID, review fix: as "first" give a Buy list an icon and make it the default list. Sign in as
       "second" → Keep separate. EXPECT on another device signed in as "second": no list name or icon of
       "first" anywhere. Then Restore the set-aside copy: the list, its icon and the default list are back.
+LC24 ☐ ANDROID: as "first" finish a shopping trip with a bill higher than the ticked items (untracked spend
+      appears in the month's budget line). Sign in as "second" → Keep separate. EXPECT: the budget line shows
+      no untracked spend, on this phone and on another device signed in as "second". Restore the set-aside
+      copy: the untracked spend of that month is back; Restore again: the amount does not double.
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 

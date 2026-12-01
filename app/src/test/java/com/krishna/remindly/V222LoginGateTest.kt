@@ -89,7 +89,7 @@ class V222LoginGateTest {
         ItemStore.replaceAll(emptyList()); CallStore.replaceAll(emptyList()); PlaceStore.replaceAll(emptyList())
         ShopStore.replaceAll(emptyList()); CityStore.replaceAll(emptyList()); ChainStore.replaceAll(emptyList())
         ProductStore.replaceAll(emptyList(), emptyList())
-        SettingsStore.update { it.copy(tasksGroups = emptyList(), shopGroups = emptyList(), learnTopics = emptyList(), shopLists = emptyList(), taskLists = emptyList()) }
+        SettingsStore.update { withoutAccountData(it) }
     }
 
     private fun signIn(uid: String, email: String) { SyncAuth.testUid = uid; SyncAuth.testEmail = email }
@@ -104,6 +104,16 @@ class V222LoginGateTest {
         assertFalse(LoginGate.deviceHasData())
         ItemStore.upsert(oneTask())
         assertTrue(LoginGate.deviceHasData())
+    }
+
+    @Test fun untrackedSpendAlone_countsAsData_soItIsNeverUploadedByAssumption() {
+        SettingsStore.update { it.copy(shopUntracked = mapOf("2026-11" to 450.0)) }
+        assertTrue(LoginGate.deviceHasData())
+        signIn("uid-new", "new.id@gmail.com")
+        cloudIs(CloudArea.EMPTY)
+        SyncRepo.startIfEnabled(context)
+        assertEquals("the person is asked; the spend is not sent silently", LoginOutcome.ASK_COPY_OR_BLANK, LoginGate.pending.value?.outcome)
+        assertNull(LoginGate.linkedUid(context))
     }
 
     // ---------------------------------------------------------------- the link (device-only)
@@ -383,7 +393,8 @@ class V222LoginGateTest {
             it.copy(
                 tasksGroups = listOf("Home", "Errands"), shopGroups = listOf("Groceries"), shopGroupOrder = listOf("Groceries"),
                 groupIcons = mapOf("Groceries" to "\uD83D\uDED2", "Errands" to "\uD83C\uDFC3"),
-                shopDefaultGroup = "Groceries", shopDefaultListId = 46L
+                shopDefaultGroup = "Groceries", shopDefaultListId = 46L,
+                shopUntracked = mapOf("2026-11" to 450.25)       // untracked spend entered at "Trip done"
             )
         }
         AlarmScheduler.ITEM_ALARM_TYPES.forEach { t -> AlarmScheduler.scheduleAt(context, System.currentTimeMillis() + 60_000L, t, item.id) }
@@ -435,6 +446,10 @@ class V222LoginGateTest {
         }
         assertEquals(mapOf("Groceries" to "\uD83D\uDED2", "Errands" to "\uD83C\uDFC3"), blob.groupIcons)
         assertEquals(46L, blob.shopDefaultListId)
+        // 3c. the first ID's untracked spend went with it: in the copy, not on the phone, not in the upload
+        assertTrue(left.shopUntracked.isEmpty())
+        assertFalse(uploaded.contains("2026-11") || uploaded.contains("450.25"))
+        assertEquals(mapOf("2026-11" to 450.25), blob.shopUntracked)
         // 4. the now-empty phone was checked again and belongs to the second ID (case A)
         assertNull(LoginGate.pending.value)
         assertEquals("uid-second", LoginGate.linkedUid(context))
@@ -469,11 +484,14 @@ class V222LoginGateTest {
         val withNames = AppSettings(
             shopLists = listOf(ShopList(id = 46L, name = "Groceries")), shopGroups = listOf("Groceries"),
             shopGroupOrder = listOf("Groceries"), groupIcons = mapOf("Groceries" to "\uD83D\uDED2"),
-            shopDefaultGroup = "Groceries", shopDefaultListId = 46L
+            shopDefaultGroup = "Groceries", shopDefaultListId = 46L, shopUntracked = mapOf("2026-11" to 450.25)
         )
         val onlyLists = withNames.copy(tasksGroups = emptyList(), shopGroups = emptyList(), learnTopics = emptyList(), shopLists = emptyList(), taskLists = emptyList())
         assertTrue(gson.toJson(Backup.settingsForSync(onlyLists)).contains("Groceries"))
         assertFalse(gson.toJson(Backup.settingsForSync(withoutListNames(withNames))).contains("Groceries"))
+        // Same control for the spend: clearing the list names alone leaves it, the full clear removes it.
+        assertTrue(gson.toJson(Backup.settingsForSync(withoutListNames(withNames))).contains("450.25"))
+        assertFalse(gson.toJson(Backup.settingsForSync(withoutAccountData(withNames))).contains("450.25"))
     }
 
     @Test fun restoringASetAsideCopy_bringsBackIconsAndTheDefaultList_withoutOverwritingThePhones() {
@@ -481,13 +499,14 @@ class V222LoginGateTest {
             it.copy(
                 shopLists = listOf(ShopList(id = 46L, name = "Groceries", icon = "\uD83D\uDED2", updatedAt = 5L)),
                 tasksGroups = listOf("Errands"), groupIcons = mapOf("Errands" to "\uD83C\uDFC3", "Study" to "A"),
-                shopDefaultListId = 46L
+                shopDefaultListId = 46L, shopUntracked = mapOf("2026-10" to 120.0, "2026-11" to 450.25)
             )
         }
         ItemStore.upsert(oneTask(41L))
         val file = SetAside.write(context, LoginGate.snapshot("first.id@gmail.com"))!!
         SetAside.clearDevice(context)
-        SettingsStore.update { it.copy(groupIcons = mapOf("Study" to "B")) }    // the second ID picked its own icon
+        // the second ID picked its own icon and has its own spend for November
+        SettingsStore.update { it.copy(groupIcons = mapOf("Study" to "B"), shopUntracked = mapOf("2026-11" to 30.0)) }
 
         assertNotNull(SetAside.restore(context, file))
 
@@ -497,6 +516,10 @@ class V222LoginGateTest {
         assertEquals(listOf(46L), liveLists(s.shopLists).map { it.id })
         assertEquals(46L, s.shopDefaultListId)
         assertEquals("Groceries", s.shopDefaultGroup)
+        assertEquals("a month the phone lacks comes back; a month it has keeps the phone's amount",
+            mapOf("2026-10" to 120.0, "2026-11" to 30.0), s.shopUntracked)
+        assertNotNull(SetAside.restore(context, file))           // restoring twice must not add anything up
+        assertEquals(mapOf("2026-10" to 120.0, "2026-11" to 30.0), SettingsStore.s.value.shopUntracked)
     }
 
     @Test fun aCopyWrittenBeforeTheListNameFieldsExisted_stillReads() {
@@ -505,6 +528,7 @@ class V222LoginGateTest {
         assertTrue(blob.groupIcons.isEmpty() && blob.shopGroupOrder.isEmpty())
         assertEquals("", blob.shopDefaultGroup)
         assertNull(blob.shopDefaultListId)
+        assertTrue(blob.shopUntracked.isEmpty())
     }
 
     @Test fun aCopyThatCannotBeRead_isLeftAlone_andNothingIsRestored() {

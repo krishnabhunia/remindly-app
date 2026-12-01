@@ -56,7 +56,15 @@ REVIEW FIXES (automated review of commit fff06f5, three findings, all confirmed 
 
 Tests for the fixes (Android, 10 added): the stamp rule with and without a settings document; the usable-document rule; an account with records but no settings document (cases C and D); Cancel, a dismissed sheet and a changed Google ID during the cloud read, with the end state "switching sync on asks again"; the negative control (no Cancel → the merge goes through); list names absent from the settings that would be uploaded, with the negative control (clearing only the lists leaves them); Restore of icons and the default list; an older set-aside copy still reads. Removing the three fixes makes 6 of these tests fail.
 
-NOT CHANGED, for a decision: two other settings ride the settings document and stay on the phone after a set-aside because they are preferences, not lists — `shopUntracked` (untracked spend per month) and `calendarAccount` (the e-mail of the device calendar Remindly reads). See the questions in the PR conversation.
+DECIDED 1 December 2026 (Krishna: "use recommendation", questions 22 to 24)
+
+| SrNo. | Question | Decision | Done |
+|---|---|---|---|
+| 22 | Untracked spend per month (`shopUntracked`, entered at "Trip done") stayed on the phone after a set-aside and would ride the settings into the second ID | Clear it and keep it in the set-aside copy | ⚑ Android: `withoutAccountData` clears it; the copy holds it; Restore returns months the phone lacks and keeps the phone's amount for months it has (restoring twice adds nothing up). A phone whose only data is untracked spend now counts as "has data", so it is asked instead of linked silently. Windows has no such field |
+| 23 | `calendarAccount` (the e-mail of the device calendar Remindly reads) also stays in the settings after a set-aside | Leave as is: it is a preference about calendars on this phone | no change |
+| 24 | The automated reviewer had not seen the fix commits | Ask it to review again | review requested on PR #33 after the push |
+
+Known wart, not changed: on a phone that holds only shops, places or untracked spend the sheet reads "0 items, 0 call reminders and 0 lists", because the count line names those three kinds only.
 
 CLASS SWEEP — every path that can start a sync or an upload (the implicated mechanism), dispositioned:
 
