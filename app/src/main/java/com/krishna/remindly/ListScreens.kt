@@ -320,6 +320,10 @@ fun ListPage(tab: Tab, isDone: Boolean, onSwitchDone: (Boolean) -> Unit,
     // v2.9 (N45): long-press a group header → Rename · Change icon · Share · Duplicate · Delete list.
     var groupMenu by remember { mutableStateOf<Pair<String, List<Item>>?>(null) }
     var undoBatch by remember { mutableStateOf<List<Item>?>(null) }
+    // v2.22 (login check): the batch holds the records themselves; after an account boundary its Undo
+    // would write the previous Google ID's items back, so it is dropped.
+    val accountEpoch by LoginGate.accountEpoch.collectAsState()
+    LaunchedEffect(accountEpoch) { undoBatch = null }
     val groupCheckOn = groupCheckFor(tab, settings)
     fun headerCheck(items: List<Item>): GroupCheckState? =
         if (!groupCheckOn) null else groupState(items, isDone, personalLocked = !personalUnlocked)

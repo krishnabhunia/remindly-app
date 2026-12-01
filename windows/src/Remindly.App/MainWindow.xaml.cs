@@ -51,6 +51,9 @@ public partial class MainWindow : Window
             (Page.Content as IPage)?.Refresh();
             _shell?.Sync();
         };
+        // Login check: after a set-aside an Undo still on screen holds a record of the previous Google ID and
+        // would write it back into the newly linked account. Drop it, and any countdown of a removed card.
+        AppState.Current.DataSetAside += () => { HideSnack(); DoneFlow.CancelAll(); };
         // A countdown started or was cancelled: redraw so its card shows (or drops) the "Moving to Done" chip.
         DoneFlow.Changed += () => (Page.Content as IPage)?.Refresh();
         if (App.Updates != null) App.Updates.Changed += () => Dispatcher.BeginInvoke(RefreshUpdateBanner);

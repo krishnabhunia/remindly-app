@@ -87,6 +87,10 @@ fun ScheduledAlertsScreen(onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<Pair<SchedRow, Boolean>?>(null) }
     var undo by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     androidx.compose.runtime.LaunchedEffect(undo) { if (undo != null) { kotlinx.coroutines.delay(6_000); undo = null } }
+    // v2.22 (login check): an Undo or a pending delete holds a record of the data that was on the phone;
+    // after an account boundary (data set aside, another Google ID linked) it must not be usable any more.
+    val accountEpoch by LoginGate.accountEpoch.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(accountEpoch) { undo = null; deleting = null }
 
     val all = remember(items, calls, shops, places, settings, unlocked) {
         runCatching { scheduledRows(items, calls, shops, places, settings, now, personalLocked = !unlocked) }

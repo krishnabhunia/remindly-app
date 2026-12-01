@@ -100,6 +100,16 @@ REVIEW FIXES, ROUND 5 (automated review of commit 8188d19; two findings, both co
 
 Tests for round 5 (Android, 4 added and 1 retired, 708 in total): a preference changed during the wait (held, account's document still adopted) with its negative control; Discard after a boundary with its negative control; link and arrival as boundaries, ordinary sync not. The Compose wiring of the rebase is not covered by a unit test (device check LC31).
 
+REVIEW FIXES, ROUND 6 (automated review of commit 20e5996; one finding, confirmed and fixed, plus its Android siblings)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 12 | P2 — Windows: an Undo still on the snackbar after "Keep separate" holds a record of the previous Google ID (`CallsView` → `state.UpsertCall(current)`) and writes it back into the newly linked account | `MainWindow._undo` is not touched by `AppState.SetAside`; the snackbar lives 6 seconds | `AppState.DataSetAside` is raised after the set-aside; the main window hides the snackbar (dropping its Undo) and cancels the Done countdowns. The countdown commits themselves were already safe: they re-read the record and find none |
+
+Class sweep on Android for the same thing (a timed Undo holding the record itself): `Ack` was already dismissed by the set-aside (round 3); the bulk "→ Done" Undo in the lists and the Undo / pending delete of the Scheduled alerts page now drop at an account boundary too.
+
+No automated test for round 6: the Windows snackbar and the two Compose states live in UI code that the unit tests do not reach (Windows app code is compiled and smoke-tested by CI only). Device checks LC33 and LC34.
+
 Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.

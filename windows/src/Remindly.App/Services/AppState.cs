@@ -16,6 +16,8 @@ public sealed class AppState
 
     public RemindlyData Data { get; private set; }
     public event Action? Changed;
+    /// <summary>Login check: this PC's data was just set aside. Anything still holding one of its records (an Undo) must let go.</summary>
+    public event Action? DataSetAside;
 
     private AppState(RemindlyData d) => Data = d;
 
@@ -418,6 +420,8 @@ public sealed class AppState
         Data = DataStore.Heal(LoginCheck.Cleared(Data), Now);
         Commit();
         Log.Info($"Login check: this PC's data was set aside as {Path.GetFileName(path)}");
+        try { DataSetAside?.Invoke(); }
+        catch (Exception ex) { Log.Error("Login check: a listener failed after the set-aside", ex); }
         return path;
     }
 

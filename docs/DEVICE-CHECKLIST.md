@@ -259,9 +259,13 @@ LC30 ☐ ANDROID, review fix: aeroplane mode ON right after "Found your data. Do
 LC31 ☐ ANDROID, review fix: open Settings as "first" (who has a Learn topic and a group icon), sign in as
       "second" there → Keep separate. Change one switch, leave Settings, tap Discard. EXPECT: no topic or icon
       of "first" comes back, here or on another device signed in as "second".
-LC32 ☐ ANDROID, review fix: empty phone, aeroplane mode ON, sign-in already done as "first" and sheet answered
-      earlier is not possible offline, so: sign in as "first" online and IMMEDIATELY flip one Settings switch.
-      EXPECT: the lists of "first" still arrive, and no list is lost on another device of "first".
+LC32 ☐ ANDROID, review fix: empty phone, sign in as "first" and at once flip one Settings switch (before the
+      lists appear). EXPECT: the lists of "first" still arrive, and no list is lost on another device of "first".
+LC33 ☐ WINDOWS, review fix: tick a call back Done so the snackbar shows Undo, then at once turn sync on for a
+      different Google ID → Keep separate → close the wizard. EXPECT: the snackbar is gone; no call of the
+      first ID comes back.
+LC34 ☐ ANDROID, review fix: tick a whole group Done (the "N items → Done · Undo" bar shows), then sign in as a
+      different ID → Keep separate. EXPECT: the Undo bar is gone and the lists stay empty.
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 
