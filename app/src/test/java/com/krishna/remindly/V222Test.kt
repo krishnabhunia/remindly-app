@@ -125,6 +125,18 @@ class V222Test {
         assertEquals("negative control: the old rule rolls the price back", listOf(copyOlder), before)
     }
 
+    @Test fun aRestoredCall_isArmedOnlyForWhatIsStillAhead() {
+        val now = 1_900_000_000_000L
+        val base = CallReminder(id = 1L, number = "911", source = CallSource.MANUAL)
+        assertTrue(callRearms(base, now).isEmpty())
+        assertEquals(listOf(AlarmScheduler.TYPE_CRECUR to now + 5L), callRearms(base.copy(repeatMode = "WEEKLY", recurAt = now + 5L), now))
+        assertTrue("a one-shot reminder has no recurrence alarm", callRearms(base.copy(recurAt = now + 5L), now).isEmpty())
+        assertTrue("past occurrences never ring on restore", callRearms(base.copy(repeatMode = "WEEKLY", recurAt = now - 5L), now).isEmpty())
+        assertEquals(listOf(AlarmScheduler.TYPE_CSNOOZE to now + 9L), callRearms(base.copy(snoozedUntil = now + 9L), now))
+        assertTrue(callRearms(base.copy(repeatMode = "WEEKLY", recurAt = now + 5L, done = true), now).isEmpty())
+        assertTrue(callRearms(base.copy(repeatMode = "WEEKLY", recurAt = now + 5L, deletedAt = now), now).isEmpty())
+    }
+
     @Test fun aSettingsDocumentIsUsable_onlyAtTheCurrentSchemaAndWithContent() {
         assertTrue(settingsDocUsable(SyncRepo.SYNC_SCHEMA, "{}"))
         assertTrue(settingsDocUsable(SyncRepo.SYNC_SCHEMA + 1, "{}"))

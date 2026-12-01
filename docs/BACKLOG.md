@@ -74,6 +74,17 @@ REVIEW FIXES, ROUND 2 (automated review of commit 178f706, requested per decisio
 
 Tests for round 2 (Android, 9 added, 697 in total): the merge end state (for every shared id the phone holds a version at least as new as the account's, deletion marker included, and the backup holds the phone's own versions) with its negative control; unreadable account records (nothing linked, no backup, the step refuses on its own, retry works); Cancel during the read; spend through a merge with its negative control; the kept spend never reaching a different ID; data backups with spend; link merge rule with its negative control. With the fixes removed 3 of them fail.
 
+REVIEW FIXES, ROUND 3 (automated review of commit 58a33de; two findings, both confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 7 | P1 — a call ticked Done with the move-to-Done countdown still running was written back after "Keep separate", into the second ID's phone | `CallEngine.startComplete` keeps the record in a delayed job; `clearDevice` cancelled the alarms but not the job (items were already covered by `Engine.cancelPending`) | `clearDevice` calls `CallEngine.cancelPending` for every call and dismisses an "Undo" message still on screen (it holds a removed record too) |
+| 8 | P2 — Restore of a set-aside copy brought a recurring call back without its alarm | The set-aside cancels every call alarm; `rescheduleAll` re-arms items and shopping days only | Restore arms, for the restored calls, what is still ahead: the next occurrence of a recurring call that is not done, and a running snooze (`callRearms`). Nothing in the past is armed |
+
+Tests for round 3 (Android, 4 added, 701 in total): the countdown case end to end with its negative control (clearing the store alone lets the call come back), Restore re-arming with a past occurrence left alone, and the pure rule.
+
+Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
+
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.
 
 Open question 25 (for Krishna): a month that both the phone and the account have untracked spend for — keep the account's amount (built, recommended; the phone's is in the backup) or add the two?

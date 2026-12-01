@@ -701,6 +701,65 @@ class V222LoginGateTest {
         assertTrue(blob.shopUntracked.isEmpty())
     }
 
+    // ---------------------------------------------------------------- review fixes 7, 8: calls around a set-aside
+
+    private fun aCallBeingMarkedDone(): CallReminder {
+        SettingsStore.update { it.copy(callsMoveDelaySec = 5, moveDelaySec = 5) }
+        val call = CallReminder(id = 42L, number = "911", name = "Ramesh", source = CallSource.MANUAL)
+        CallStore.upsert(call)
+        CallEngine.startComplete(context, call)                  // ticked: moves to Done after the countdown
+        assertTrue("the Done countdown is running", CallEngine.pendingDone.value.containsKey(42L))
+        return call
+    }
+
+    private fun letTheCountdownsRunOut() =
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(30, java.util.concurrent.TimeUnit.SECONDS)
+
+    @Test fun aCallStillCountingDownToDone_doesNotComeBackAfterKeepSeparate() {
+        aCallBeingMarkedDone()
+        LoginGate.link(context, "uid-first", "first.id@gmail.com")
+        signIn("uid-second", "second.id@gmail.com")
+        cloudIs(CloudArea.EMPTY)
+        SyncRepo.startIfEnabled(context)
+        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.SET_ASIDE_THEN_LINK)
+        assertEquals("uid-second", LoginGate.linkedUid(context))
+        assertTrue(CallStore.calls.value.isEmpty())
+
+        letTheCountdownsRunOut()
+
+        assertTrue("the first ID's call must not be written back into the second ID's phone", CallStore.calls.value.isEmpty())
+        assertFalse(CallEngine.pendingDone.value.containsKey(42L))
+        assertEquals("it is in the copy, once", listOf(42L), SetAside.parse(SetAside.files(context).single().readText())!!.calls.map { it.id })
+    }
+
+    @Test fun negativeControl_clearingTheStoreAlone_letsTheCountdownWriteTheCallBack() {
+        aCallBeingMarkedDone()
+        CallStore.replaceAll(emptyList())                        // what the set-aside did before: no cancel
+        letTheCountdownsRunOut()
+        assertEquals(listOf(42L), CallStore.calls.value.map { it.id })
+    }
+
+    @Test fun restoringASetAsideCopy_armsItsCallAlarmsAgain() {
+        val soon = System.currentTimeMillis() + 3_600_000L
+        val recurring = CallReminder(id = 42L, number = "911", name = "Ramesh", source = CallSource.MANUAL, repeatMode = "WEEKLY", recurAt = soon)
+        val snoozed = CallReminder(id = 48L, number = "912", source = CallSource.MANUAL, snoozedUntil = soon)
+        val pastOnly = CallReminder(id = 49L, number = "913", source = CallSource.MANUAL, repeatMode = "WEEKLY", recurAt = System.currentTimeMillis() - 60_000L)
+        CallStore.replaceAll(listOf(recurring, snoozed, pastOnly))
+        AlarmScheduler.scheduleCallRecur(context, recurring)
+        val recurCode = AlarmScheduler.requestCode(42L, AlarmScheduler.TYPE_CRECUR)
+        val snoozeCode = AlarmScheduler.requestCode(48L, AlarmScheduler.TYPE_CSNOOZE)
+        assertTrue(recurCode in codes())
+        val file = SetAside.write(context, LoginGate.snapshot("first.id@gmail.com"))!!
+        SetAside.clearDevice(context)
+        assertFalse("the set-aside cancels it", recurCode in codes())
+
+        assertNotNull(SetAside.restore(context, file))
+
+        assertTrue("the recurring call rings again at its next occurrence", recurCode in codes())
+        assertTrue("a running snooze is armed again", snoozeCode in codes())
+        assertFalse("nothing in the past is armed", AlarmScheduler.requestCode(49L, AlarmScheduler.TYPE_CRECUR) in codes())
+    }
+
     @Test fun aCopyThatCannotBeRead_isLeftAlone_andNothingIsRestored() {
         val folder = SetAside.dir(context).apply { mkdirs() }
         val bad = File(folder, "set-aside-first.id_gmail.com-20261201-090507.json").apply { writeText("{ not json") }

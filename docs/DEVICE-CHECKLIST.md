@@ -248,6 +248,11 @@ LC26 ☐ ANDROID, review fix: aeroplane mode right after choosing Merge both. EX
 LC27 ☐ ANDROID: phone (not signed in) has untracked spend for last month, the account for this month only.
       Merge both. EXPECT: both months show their amounts, on the phone and on another device of the account.
       Backup & Restore → export data → the file contains the spend.
+LC28 ☐ ANDROID, review fix: Settings → move-to-Done delay 30 s. As "first" tick a call reminder Done and, while
+      its countdown runs, sign in as "second" → Keep separate. Wait a minute. EXPECT: the Calls tab stays
+      empty, and nothing of "first" appears on another device signed in as "second".
+LC29 ☐ ANDROID, review fix: as "first" make a weekly call reminder due in 10 minutes. Keep separate as "second",
+      then Restore the set-aside copy. EXPECT: the call reminder rings at its time.
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 

@@ -306,6 +306,7 @@ pre.tree .c{color:var(--ink3)}
 <tr><td class="n">13</td><td>Android</td><td>"Merge both" / "Merge into…" on an account that has data</td><td>The account's records are read first and merged into the phone (newer change wins, deletions included); then the phone is linked and sends what the account lacks. If they cannot be read: "Could not check this account", nothing uploaded</td><td>Review finding on PR #33: the phone used to send its records first and could put an older version over a newer one</td></tr>
 <tr><td class="n">14</td><td>Android</td><td>Untracked spend in a merge and in backups</td><td>Months only the phone had are kept through the merge; for a month both have, the account's amount stands. Data backups now hold the spend; importing returns months the phone lacks</td><td>Review finding on PR #33: the phone's amounts were lost and the pre-merge backup did not hold them</td></tr>
 <tr><td class="n">15</td><td>Android</td><td>Restore of a set-aside copy: prices per shop</td><td>The newer price or deletion wins; an older copy no longer rolls a price back</td><td>Review finding on PR #33</td></tr>
+<tr><td class="n">16</td><td>Android</td><td>Calls around a set-aside</td><td>A call still counting down to Done is not written back after the set-aside. Restore arms the next occurrence and a running snooze of the restored calls again</td><td>Review findings on PR #33</td></tr>
 </table>
 </div>
 

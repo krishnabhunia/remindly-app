@@ -218,6 +218,19 @@ fun mergeLinks(current: List<ProductLink>, incoming: List<ProductLink>): List<Pr
     return out.values.toList()
 }
 
+/**
+ * The alarms a call reminder owns that are still ahead of [now]: its next occurrence (a recurring
+ * reminder that is not done) and a running snooze. A set-aside cancels every call alarm, so a restore
+ * must arm these again; nothing in the past is armed, so a restore never rings at once.
+ */
+fun callRearms(r: CallReminder, now: Long): List<Pair<Int, Long>> {
+    if (r.deletedAt != null || r.done) return emptyList()
+    val out = ArrayList<Pair<Int, Long>>()
+    r.recurAt?.let { if (r.repeatMode != "OFF" && it > now) out += AlarmScheduler.TYPE_CRECUR to it }
+    r.snoozedUntil?.let { if (it > now) out += AlarmScheduler.TYPE_CSNOOZE to it }
+    return out
+}
+
 /** A settings document is adopted only at the current sync schema and when it carries the settings. */
 fun settingsDocUsable(schemaVer: Int, json: String?): Boolean = schemaVer >= SyncRepo.SYNC_SCHEMA && !json.isNullOrBlank()
 
@@ -730,7 +743,9 @@ object SetAside {
         val calls = CallStore.calls.value
         runCatching {
             items.forEach { AlarmScheduler.cancelForItem(context, it.id); Engine.cancelPending(it.id) }
-            calls.forEach { AlarmScheduler.cancelForCall(context, it.id) }
+            // A "Done" still counting down holds the record and would write it back after the clear.
+            calls.forEach { AlarmScheduler.cancelForCall(context, it.id); CallEngine.cancelPending(it.id) }
+            Ack.dismiss()        // an "Undo" still on screen holds a removed record too
             ShopStore.shops.value.forEach { AlarmScheduler.cancelShopArrive(context, it.id) }
             SettingsStore.s.value.shopLists.forEach { AlarmScheduler.cancelShoppingDay(context, it.id) }
         }.onFailure { Logger.e(context, "LOGIN", it, "some alarms of set-aside data could not be cancelled") }
@@ -786,6 +801,14 @@ object SetAside {
                 )
             }
             Geofencer.registerAll(context)
+            // Item and shopping-day alarms were re-armed by the merge above; call alarms are not part of
+            // that sweep, and the set-aside cancelled them, so arm what is still ahead for the restored calls.
+            runCatching {
+                val now = System.currentTimeMillis()
+                blob.calls.mapNotNull { CallStore.get(it.id) }.forEach { call ->
+                    callRearms(call, now).forEach { (type, at) -> AlarmScheduler.scheduleAt(context, at, type, call.id) }
+                }
+            }.onFailure { Logger.e(context, "LOGIN", it, "call alarms of ${file.name} could not be armed again") }
             runCatching { RemindlyWidget.refresh(context); TodayWidget.refresh(context) }
             blob
         }.getOrElse { Logger.e(context, "LOGIN", it, "restoring ${file.name} failed"); null }
