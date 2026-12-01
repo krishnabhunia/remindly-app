@@ -171,11 +171,12 @@ object SyncRepo {
      * [stamp] 0 = "remote wins": the local stamp is reset WITHOUT a push, and the reset value is
      * marked as already seen so the local observer does not send the phone's settings first.
      */
-    fun primeFirstSync(stamp: Long) {
+    fun primeFirstSync(remoteWins: Boolean) {
+        if (!remoteWins) return
         runCatching {
             val cur = SettingsStore.s.value
-            if (stamp == cur.settingsUpdatedAt) return
-            SettingsStore.applyRemote(cur.copy(settingsUpdatedAt = stamp))
+            // A phone whose stamp is already 0 (settings never edited) still has to wait for the account.
+            if (cur.settingsUpdatedAt != 0L) SettingsStore.applyRemote(cur.copy(settingsUpdatedAt = 0L))
             remoteWinsFirst = true
         }.onFailure { Logger.e(Stores.appContext, "SYNC", it, "first-sync priming failed; the phone's settings may be sent first") }
     }
@@ -247,7 +248,10 @@ object SyncRepo {
             seenItems.clear(); seenCalls.clear(); seenPlaces.clear(); seenShops.clear()
             seenSettings = -1L
         }
-        if (remoteWinsFirst) {
+        // The wait is also kept on the phone (LoginGate), so it survives the app being closed between the
+        // link and the arrival of the account's settings; a new process would otherwise send its own first.
+        val awaited = runCatching { LoginGate.awaitingAccountSettings(context, uid) }.getOrDefault(false)
+        if (remoteWinsFirst || awaited) {
             // Mark the phone's current settings as "already sent" so the account's document arrives first.
             seenSettings = runCatching { SettingsStore.s.value.settingsUpdatedAt }.getOrDefault(0L)
             remoteWinsFirst = false
@@ -272,6 +276,16 @@ object SyncRepo {
             running = false
             runningUid = null
         }
+    }
+
+    /** v2.22: true while the start-up upload of the phone's settings is held back for the account's own. */
+    internal val startupSettingsHeld: Boolean
+        get() = seenSettings == runCatching { SettingsStore.s.value.settingsUpdatedAt }.getOrDefault(0L)
+
+    /** Tests only: what a new app process starts with (nothing remembered in memory). */
+    internal fun forgetProcessStateForTest() {
+        stop(); remoteWinsFirst = false; seenSettings = -1L; lastUid = null
+        seenItems.clear(); seenCalls.clear(); seenPlaces.clear(); seenShops.clear()
     }
 
     fun stop() {
@@ -325,6 +339,8 @@ object SyncRepo {
             if (e != null) { Logger.e(context, "SYNC", e, "settings listen").also { Degrades.raise(context, Degrades.SYNC, "settings listen failed") }; return@addSnapshotListener }
             val doc = snap ?: return@addSnapshotListener
             val rv = verOf(doc)
+            // The server says there is no settings document this phone would adopt: stop waiting for one.
+            if ((!doc.exists() || rv < SYNC_SCHEMA) && !doc.metadata.isFromCache) runCatching { LoginGate.accountSettingsArrived(context) }
             if (rv < SYNC_SCHEMA) {
                 // v1.70 (Q10): a fresh or older install carries DEFAULT settings with a fresh
                 // timestamp. Adopting it would reset this device's preferences wholesale, so a
@@ -417,6 +433,8 @@ object SyncRepo {
     }
 
     private fun applySettings(context: Context, remoteIn: AppSettings) {
+        // The account's settings are here: the wait set at the link is over (see startIfEnabled).
+        runCatching { LoginGate.accountSettingsArrived(context) }
         val local = SettingsStore.s.value
         // v2.11 (N48): a pre-43 device's doc misses the new Booleans (Gson → false) — restore defaults.
         val remote = SettingsStore.migrate(remoteIn)

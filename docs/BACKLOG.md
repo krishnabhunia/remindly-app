@@ -83,6 +83,14 @@ REVIEW FIXES, ROUND 3 (automated review of commit 58a33de; two findings, both co
 
 Tests for round 3 (Android, 4 added, 701 in total): the countdown case end to end with its negative control (clearing the store alone lets the call come back), Restore re-arming with a past occurrence left alone, and the pure rule.
 
+REVIEW FIXES, ROUND 4 (automated review of commit c03dd98; one finding, confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 9 | P2 — "the account's settings arrive first" was remembered only in memory. If the app was closed after the link and before the account's settings arrived, the next start sent the phone's settings (stamp 0) over the account's settings and lists | `remoteWinsFirst` is a field of `SyncRepo`; a new process starts with "nothing sent yet" and the start-up observer sends the settings with a plain `.set()` | The wait is saved on the phone with the link (`awaitSettings`, device-only, cleared on any link change) and honoured at every start until the account's settings arrive or the server says it has none to adopt. Also fixed on the way: a phone whose settings stamp was already 0 (settings never edited) was not made to wait at all |
+
+Tests for round 4 (Android, 4 added, 705 in total): closing and reopening before the settings arrive (start-up upload still held, wait ends on arrival) with its negative control; a phone with stamp 0; a wait never outliving its link; a new account or one without a settings document is not waited for.
+
 Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.

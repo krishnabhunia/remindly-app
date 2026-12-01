@@ -253,6 +253,9 @@ LC28 ☐ ANDROID, review fix: Settings → move-to-Done delay 30 s. As "first" t
       empty, and nothing of "first" appears on another device signed in as "second".
 LC29 ☐ ANDROID, review fix: as "first" make a weekly call reminder due in 10 minutes. Keep separate as "second",
       then Restore the set-aside copy. EXPECT: the call reminder rings at its time.
+LC30 ☐ ANDROID, review fix: aeroplane mode ON right after "Found your data. Downloading…" appears on an empty
+      phone signed in as "first", then swipe the app away, aeroplane mode OFF, open the app. EXPECT: the lists
+      and settings of "first" arrive on the phone, and on another device of "first" no list is lost.
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 

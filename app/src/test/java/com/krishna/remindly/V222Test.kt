@@ -107,6 +107,10 @@ class V222Test {
         assertTrue(CloudProbe(CloudArea.HAS_DATA).settingsDoc)
         assertFalse(CloudProbe(CloudArea.EMPTY).settingsDoc)
         assertFalse(CloudProbe(CloudArea.UNKNOWN).settingsDoc)
+        assertTrue(accountSettingsWinFirst(CloudArea.HAS_DATA))
+        assertFalse(accountSettingsWinFirst(CloudArea.HAS_DATA, settingsDoc = false))
+        assertFalse(accountSettingsWinFirst(CloudArea.EMPTY))
+        assertFalse(accountSettingsWinFirst(CloudArea.UNKNOWN))
     }
 
     @Test fun restoringLinks_goesByTheNewerPriceOrDeletion_neverByWhichListCameLast() {

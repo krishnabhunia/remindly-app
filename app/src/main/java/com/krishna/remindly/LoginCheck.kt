@@ -112,7 +112,11 @@ data class CloudProbe(val area: CloudArea, val settingsDoc: Boolean = area == Cl
  * uncreated until the next settings edit, and the Windows app waiting for it.
  */
 fun firstSyncSettingsStamp(cloud: CloudArea, localStamp: Long, settingsDoc: Boolean = cloud == CloudArea.HAS_DATA): Long =
-    if (cloud == CloudArea.HAS_DATA && settingsDoc) 0L else localStamp
+    if (accountSettingsWinFirst(cloud, settingsDoc)) 0L else localStamp
+
+/** True when the account's settings document must arrive before this phone sends its own. */
+fun accountSettingsWinFirst(cloud: CloudArea, settingsDoc: Boolean = cloud == CloudArea.HAS_DATA): Boolean =
+    cloud == CloudArea.HAS_DATA && settingsDoc
 
 const val SET_ASIDE_PREFIX = "set-aside-"
 
@@ -282,6 +286,7 @@ object LoginGate {
     private const val K_EMAIL = "linkedEmail"
     private const val K_CHECKED = "linkChecked"
     private const val K_MERGE_SPEND = "mergeSpend"       // the phone's untracked spend, until the first exchange of a merge
+    private const val K_AWAIT_SETTINGS = "awaitSettings" // the uid whose settings document must arrive before the phone sends its own
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -324,6 +329,7 @@ object LoginGate {
             prefs(context).edit().apply {
                 if (uid.isNullOrEmpty()) { remove(K_UID); remove(K_EMAIL) } else { putString(K_UID, uid); putString(K_EMAIL, email ?: "") }
                 remove(K_MERGE_SPEND)          // belongs to one merge into one ID; never carried across a link change
+                remove(K_AWAIT_SETTINGS)       // a wait belongs to one link too
                 putBoolean(K_CHECKED, true)
             }.commit()
         }.onFailure { Logger.e(context, "LOGIN", it, "account link could not be saved; sync stays off") }
@@ -353,6 +359,25 @@ object LoginGate {
         return runCatching { gson.fromJson<Map<String, Double>>(raw, type) ?: emptyMap() }
             .getOrElse { Logger.e(context, "LOGIN", it, "the kept untracked spend could not be read; it is in the pre-merge backup"); emptyMap() }
             .filterValues { it.isFinite() && it > 0.0 }
+    }
+
+    /**
+     * Linked to an account whose settings must win the first exchange: remembered on the phone, because
+     * "wait for the account's settings" kept only in memory is lost when the app is closed before they
+     * arrive, and a new process would then send the phone's settings over the account's.
+     */
+    private fun awaitAccountSettings(context: Context, uid: String) {
+        runCatching { prefs(context).edit().putString(K_AWAIT_SETTINGS, uid).commit() }
+            .onFailure { Logger.e(context, "LOGIN", it, "the wait for the account's settings could not be saved") }
+    }
+
+    fun awaitingAccountSettings(context: Context, uid: String?): Boolean =
+        !uid.isNullOrEmpty() && runCatching { prefs(context).getString(K_AWAIT_SETTINGS, null) }.getOrNull() == uid
+
+    /** The account's settings arrived (or the server says it has none to adopt): the wait is over. */
+    fun accountSettingsArrived(context: Context) {
+        val p = prefs(context)
+        if (p.contains(K_AWAIT_SETTINGS)) p.edit().remove(K_AWAIT_SETTINGS).commit()
     }
 
     /** The account's records for a merge; tests replace it (there is no Firestore in unit tests). */
@@ -580,13 +605,15 @@ object LoginGate {
             LoginChoice.LINK_ONLY -> Unit
         }
         // The account already has data: its settings (and the lists they carry) win the first exchange.
-        val localStamp = SettingsStore.s.value.settingsUpdatedAt
-        val firstStamp = firstSyncSettingsStamp(check.cloud, localStamp, check.settingsDoc)
+        val accountWins = accountSettingsWinFirst(check.cloud, check.settingsDoc)
         val spend = SettingsStore.s.value.shopUntracked
-        SyncRepo.primeFirstSync(firstStamp)
+        SyncRepo.primeFirstSync(accountWins)
         link(context, uid, currentEmail(context))
-        // ... but the phone's untracked spend is data, not a setting: keep it for that first exchange.
-        if (choice == LoginChoice.BACKUP_AND_MERGE && firstStamp != localStamp) keepMergeSpend(context, spend)
+        if (accountWins) {
+            awaitAccountSettings(context, uid)       // survives the app being closed before they arrive
+            // ... but the phone's untracked spend is data, not a setting: keep it for that first exchange.
+            if (choice == LoginChoice.BACKUP_AND_MERGE) keepMergeSpend(context, spend)
+        }
         pending.value = null
         val line = when (check.outcome) {
             LoginOutcome.START_FRESH -> "New account. Starting fresh; sync is on."
@@ -652,7 +679,7 @@ object LoginGate {
         pending.value = null; busy.value = false; notice.value = null; waiting.value = false; autoCheckedFor = null
         justSetAside = false
         questionEpoch = 0
-        prefs(context).edit().remove(K_MERGE_SPEND).commit()
+        prefs(context).edit().remove(K_MERGE_SPEND).remove(K_AWAIT_SETTINGS).commit()
         probe = ::probeCloud
         readAccount = SyncRepo::readAccountRecords
     }

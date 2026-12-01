@@ -91,7 +91,7 @@ class V222LoginGateTest {
         SettingsStore.update { it.copy(cloudSync = true) }
         SetAside.dir(context).deleteRecursively()
         backupFolder().listFiles()?.filter { it.name.startsWith("pre-cloud-sync-") }?.forEach { it.delete() }
-        SyncRepo.stop()
+        SyncRepo.forgetProcessStateForTest()                      // every test starts like a fresh app process
         LoginGate.resetForTest(context)
         SyncAuth.testUid = null
         SyncAuth.testEmail = null
@@ -338,6 +338,58 @@ class V222LoginGateTest {
         assertEquals("uid-second", LoginGate.linkedUid(context))
         assertEquals(1, preSyncBackups().size)
         assertEquals("the second ID's own settings win the first exchange", 0L, SettingsStore.s.value.settingsUpdatedAt)
+    }
+
+    // ---------------------------------------------------------------- review fix 9: the wait survives a restart
+
+    @Test fun closingTheAppBeforeTheAccountsSettingsArrive_doesNotSendThePhonesSettingsFirst() {
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)                               // an existing account, with settings
+        SyncRepo.startIfEnabled(context)                          // case C: linked without a question
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        assertEquals(0L, SettingsStore.s.value.settingsUpdatedAt)
+        assertTrue(LoginGate.awaitingAccountSettings(context, "uid-first"))
+
+        SyncRepo.forgetProcessStateForTest()                      // the app is closed and opened again
+        SyncRepo.startIfEnabled(context)                          // RemindlyApp does this at start
+
+        assertTrue("the start-up upload of the phone's settings must still be held back", SyncRepo.startupSettingsHeld)
+        assertTrue(LoginGate.awaitingAccountSettings(context, "uid-first"))
+
+        settingsArrive(AppSettings(settingsUpdatedAt = 5_000L))   // the account's settings arrive
+        assertFalse("the wait ends when they arrive", LoginGate.awaitingAccountSettings(context, "uid-first"))
+        assertEquals(5_000L, SettingsStore.s.value.settingsUpdatedAt)
+    }
+
+    @Test fun negativeControl_withoutTheSavedWait_aNewProcessWouldSendThePhonesSettings() {
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        LoginGate.accountSettingsArrived(context)                 // what the phone remembered before: nothing
+        SyncRepo.forgetProcessStateForTest()
+        SyncRepo.startIfEnabled(context)
+        assertFalse(SyncRepo.startupSettingsHeld)
+    }
+
+    @Test fun theWait_isSetEvenWhenThePhonesStampWasAlreadyZero_andBelongsToOneLink() {
+        SettingsStore.applyRemote(SettingsStore.s.value.copy(settingsUpdatedAt = 0L))   // settings never edited
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        assertTrue(LoginGate.awaitingAccountSettings(context, "uid-first"))
+        assertTrue(SyncRepo.startupSettingsHeld)
+        assertFalse(LoginGate.awaitingAccountSettings(context, "uid-second"))
+        LoginGate.link(context, "uid-second", "second.id@gmail.com")
+        assertFalse("a wait never outlives its link", LoginGate.awaitingAccountSettings(context, "uid-second"))
+    }
+
+    @Test fun aNewAccount_orOneWithoutASettingsDocument_isNotWaitedFor() {
+        signIn("uid-new", "new.id@gmail.com")
+        cloudIs(CloudArea.EMPTY)
+        SyncRepo.startIfEnabled(context)
+        assertEquals("uid-new", LoginGate.linkedUid(context))
+        assertFalse("the phone creates the settings document, so nothing holds it back", LoginGate.awaitingAccountSettings(context, "uid-new"))
+        assertFalse(SyncRepo.startupSettingsHeld)
     }
 
     // ---------------------------------------------------------------- review fix 4: reconcile before the merge replays
