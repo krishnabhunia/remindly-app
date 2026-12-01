@@ -109,6 +109,22 @@ class V222Test {
         assertFalse(CloudProbe(CloudArea.UNKNOWN).settingsDoc)
     }
 
+    @Test fun restoringLinks_goesByTheNewerPriceOrDeletion_neverByWhichListCameLast() {
+        val phoneNewer = ProductLink(productId = 1L, shopId = 2L, lastPrice = 60.0, lastAt = 300L)
+        val copyOlder = ProductLink(productId = 1L, shopId = 2L, lastPrice = 40.0, lastAt = 100L)
+        assertEquals("an older copy must not roll the price back", listOf(phoneNewer), mergeLinks(listOf(phoneNewer), listOf(copyOlder)))
+        val deletedSince = ProductLink(productId = 1L, shopId = 2L, lastPrice = 40.0, lastAt = 100L, deletedAt = 250L)
+        assertEquals("a link deleted since the copy stays deleted", listOf(deletedSince), mergeLinks(listOf(deletedSince), listOf(copyOlder)))
+        val copyNewer = copyOlder.copy(lastPrice = 75.0, lastAt = 400L)
+        assertEquals(listOf(copyNewer), mergeLinks(listOf(phoneNewer), listOf(copyNewer)))
+        assertEquals("a tie keeps what the phone has", listOf(phoneNewer), mergeLinks(listOf(phoneNewer), listOf(phoneNewer.copy(lastPrice = 1.0))))
+        val other = ProductLink(productId = 1L, shopId = 9L, lastAt = 5L)
+        assertEquals(listOf(phoneNewer, other), mergeLinks(listOf(phoneNewer), listOf(other)))
+        // What the restore did before: whichever list came last won.
+        val before = (listOf(phoneNewer) + listOf(copyOlder)).associateBy { it.productId to it.shopId }.values.toList()
+        assertEquals("negative control: the old rule rolls the price back", listOf(copyOlder), before)
+    }
+
     @Test fun aSettingsDocumentIsUsable_onlyAtTheCurrentSchemaAndWithContent() {
         assertTrue(settingsDocUsable(SyncRepo.SYNC_SCHEMA, "{}"))
         assertTrue(settingsDocUsable(SyncRepo.SYNC_SCHEMA + 1, "{}"))

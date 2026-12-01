@@ -30,10 +30,30 @@ class V222LoginGateTest {
     private lateinit var context: Context
     private lateinit var am: AlarmManager
     private var probes = 0
+    private var reads = 0
 
     private fun cloudIs(area: CloudArea, settingsDoc: Boolean = area == CloudArea.HAS_DATA) {
         LoginGate.probe = { _, _ -> probes++; CloudProbe(area, settingsDoc) }
     }
+
+    /** What the account holds when a merge reads it (records as the wire carries them). */
+    private fun accountHolds(items: List<Item> = emptyList(), calls: List<CallReminder> = emptyList()) {
+        val records = AccountRecords(
+            items = items.map { RemoteDoc(gson.toJson(it), SyncRepo.SYNC_SCHEMA) },
+            calls = calls.map { RemoteDoc(gson.toJson(it), SyncRepo.SYNC_SCHEMA) }
+        )
+        LoginGate.readAccount = { _, _ -> reads++; records }
+    }
+
+    /** The real listener apply path, without a Firestore connection (same route as TaskListsTest). */
+    private fun settingsArrive(remote: AppSettings) {
+        val apply = SyncRepo::class.java.getDeclaredMethod("applySettings", Context::class.java, AppSettings::class.java)
+        apply.isAccessible = true
+        apply.invoke(SyncRepo, context, remote)
+    }
+
+    private fun task(id: Long, title: String, updatedAt: Long, deletedAt: Long? = null) =
+        Item(id = id, tab = Tab.TASKS, title = title, createdAt = 10L, updatedAt = updatedAt, deletedAt = deletedAt)
 
     /** A cloud read that does not answer until the test lets it: the moment a person can still press Cancel. */
     private fun cloudAnswersLater(): kotlinx.coroutines.CompletableDeferred<CloudProbe> {
@@ -76,6 +96,8 @@ class V222LoginGateTest {
         SyncAuth.testUid = null
         SyncAuth.testEmail = null
         probes = 0
+        reads = 0
+        accountHolds()                                           // an account whose records read fine and are empty
     }
 
     @After fun tearDown() {
@@ -316,6 +338,154 @@ class V222LoginGateTest {
         assertEquals("uid-second", LoginGate.linkedUid(context))
         assertEquals(1, preSyncBackups().size)
         assertEquals("the second ID's own settings win the first exchange", 0L, SettingsStore.s.value.settingsUpdatedAt)
+    }
+
+    // ---------------------------------------------------------------- review fix 4: reconcile before the merge replays
+
+    @Test fun mergeTakesTheAccountsRecordsFirst_soNothingOlderIsSentOverANewerOne() {
+        ItemStore.replaceAll(listOf(
+            task(41L, "Phone, older", 100L), task(42L, "Phone, newer", 300L), task(43L, "Only on the phone", 120L),
+            task(46L, "Deleted in the account since", 100L)
+        ))
+        accountHolds(items = listOf(
+            task(41L, "Account, newer", 200L), task(42L, "Account, older", 150L), task(45L, "Only in the account", 90L),
+            task(46L, "Deleted in the account since", 250L, deletedAt = 250L)
+        ))
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        val asked = LoginGate.pending.value!!
+        assertEquals(LoginOutcome.ASK_MERGE_OR_CLOUD_ONLY, asked.outcome)
+        assertEquals("asking reads no records", 0, reads)
+
+        LoginGate.choose(context, asked, LoginChoice.BACKUP_AND_MERGE)
+
+        assertEquals(1, reads)
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        val now = ItemStore.items.value.associateBy { it.id }
+        // Reporter's terms: whatever the phone sends next, for an id the account also has it is never older.
+        assertEquals("Account, newer", now[41L]!!.title)
+        assertEquals(200L, now[41L]!!.updatedAt)
+        assertEquals("Phone, newer", now[42L]!!.title)
+        assertEquals("Only on the phone", now[43L]!!.title)
+        assertEquals("Only in the account", now[45L]!!.title)
+        assertNotNull("the account's deletion marker wins over the phone's older live copy", now[46L]!!.deletedAt)
+        // ... and the phone's own versions are in the backup that was written before any of it.
+        val backup = backupFolder().listFiles()!!.first { it.name.startsWith("pre-cloud-sync-") }.readText()
+        assertTrue(backup.contains("Phone, older"))
+    }
+
+    @Test fun negativeControl_withoutTheAccountsRecords_thePhoneWouldReplayItsOlderVersion() {
+        ItemStore.replaceAll(listOf(task(41L, "Phone, older", 100L)))
+        accountHolds()                                           // what the merge did before: nothing read first
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.BACKUP_AND_MERGE)
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        assertEquals("Phone, older", ItemStore.items.value.single().title)
+    }
+
+    @Test fun whenTheAccountsRecordsCannotBeRead_theMergeDoesNotHappen() {
+        ItemStore.replaceAll(listOf(task(41L, "Phone, older", 100L)))
+        LoginGate.readAccount = { _, _ -> reads++; null }
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        val asked = LoginGate.pending.value!!
+        LoginGate.choose(context, asked, LoginChoice.BACKUP_AND_MERGE)
+        assertEquals(LoginOutcome.CHECK_FAILED, LoginGate.pending.value?.outcome)
+        assertNull(LoginGate.linkedUid(context))
+        assertTrue("nothing was started, so no backup either", preSyncBackups().isEmpty())
+        // The step itself refuses too, whoever calls it.
+        assertEquals(LoginGate.Done.NOTHING, LoginGate.finish(context, asked, LoginChoice.BACKUP_AND_MERGE, null))
+        assertNull(LoginGate.linkedUid(context))
+        // With the network back the same phone is asked again and the merge goes through.
+        accountHolds(items = listOf(task(41L, "Account, newer", 200L)))
+        LoginGate.retry(context)
+        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.BACKUP_AND_MERGE)
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        assertEquals("Account, newer", ItemStore.items.value.single().title)
+    }
+
+    @Test fun cancelWhileTheAccountsRecordsAreRead_changesNothing() {
+        ItemStore.replaceAll(listOf(task(41L, "Phone, older", 100L)))
+        val answer = kotlinx.coroutines.CompletableDeferred<AccountRecords?>()
+        LoginGate.readAccount = { _, _ -> reads++; answer.await() }
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.BACKUP_AND_MERGE)
+        assertTrue(LoginGate.busy.value)
+        LoginGate.cancel(context)
+        answer.complete(AccountRecords(items = listOf(RemoteDoc(gson.toJson(task(41L, "Account, newer", 200L)), SyncRepo.SYNC_SCHEMA))))
+        assertNull(LoginGate.linkedUid(context))
+        assertEquals("the account's records were not merged into a phone that stays unlinked", "Phone, older", ItemStore.items.value.single().title)
+        assertTrue(preSyncBackups().isEmpty())
+    }
+
+    // ---------------------------------------------------------------- review fix 5: untracked spend through a merge
+
+    @Test fun mergeBoth_keepsThePhonesUntrackedSpend_whenTheAccountsSettingsArrive() {
+        ItemStore.upsert(oneTask())
+        SettingsStore.update { it.copy(shopUntracked = mapOf("2026-10" to 120.0, "2026-11" to 450.25)) }
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)                               // the account has a settings document
+        SyncRepo.startIfEnabled(context)
+        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.BACKUP_AND_MERGE)
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        assertEquals(0L, SettingsStore.s.value.settingsUpdatedAt)
+        val backup = backupFolder().listFiles()!!.first { it.name.startsWith("pre-cloud-sync-") }.readText()
+        assertTrue("the pre-merge backup holds the phone's amounts", backup.contains("450.25") && backup.contains("2026-10"))
+
+        // The first exchange: the account's settings arrive (its own November amount, no October).
+        settingsArrive(AppSettings(settingsUpdatedAt = 5_000L, shopUntracked = mapOf("2026-11" to 30.0), cloudSync = false))
+
+        val s = SettingsStore.s.value
+        assertEquals("October existed only on the phone and is kept; November keeps the account's amount",
+            mapOf("2026-10" to 120.0, "2026-11" to 30.0), s.shopUntracked)
+        assertTrue("the merged result is stamped newer than the account's, so it is sent back", s.settingsUpdatedAt > 5_000L)
+        assertTrue("the Cloud sync switch stays this phone's own", s.cloudSync)
+        assertTrue("carried once", LoginGate.takeMergeSpend(context).isEmpty())
+        // The pre-merge backup can bring the amounts back through the normal import (months the phone lacks).
+        SettingsStore.update { it.copy(shopUntracked = emptyMap()) }
+        Backup.mergeData(context, Backup.parseData(backup)!!)
+        assertEquals(mapOf("2026-10" to 120.0, "2026-11" to 450.25), SettingsStore.s.value.shopUntracked)
+    }
+
+    @Test fun negativeControl_withoutAMerge_theAccountsSettingsReplaceTheSpend_asBefore() {
+        SettingsStore.update { it.copy(shopUntracked = mapOf("2026-10" to 120.0)) }
+        SettingsStore.applyRemote(SettingsStore.s.value.copy(settingsUpdatedAt = 0L))
+        settingsArrive(AppSettings(settingsUpdatedAt = 5_000L, shopUntracked = mapOf("2026-11" to 30.0)))
+        assertEquals(mapOf("2026-11" to 30.0), SettingsStore.s.value.shopUntracked)
+        assertEquals(5_000L, SettingsStore.s.value.settingsUpdatedAt)
+    }
+
+    @Test fun theSpendKeptForAMerge_neverReachesADifferentGoogleId() {
+        ItemStore.upsert(oneTask())
+        SettingsStore.update { it.copy(shopUntracked = mapOf("2026-10" to 120.0)) }
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.BACKUP_AND_MERGE)
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        LoginGate.link(context, "uid-second", "second.id@gmail.com")   // any change of the link
+        assertTrue(LoginGate.takeMergeSpend(context).isEmpty())
+    }
+
+    @Test fun dataBackups_carryTheUntrackedSpend_andOlderFilesLeaveItAlone() {
+        SettingsStore.update { it.copy(shopUntracked = mapOf("2026-11" to 450.25)) }
+        val file = Backup.exportDataJson()
+        assertTrue(file.contains("450.25"))
+        SettingsStore.update { it.copy(shopUntracked = mapOf("2026-11" to 30.0, "2026-12" to 5.0)) }
+        Backup.mergeData(context, Backup.parseData(file)!!)
+        assertEquals("merge-import: a month the phone has keeps the phone's amount", mapOf("2026-11" to 30.0, "2026-12" to 5.0), SettingsStore.s.value.shopUntracked)
+        Backup.replaceData(context, Backup.parseData(file)!!)
+        assertEquals("replace-import replaces it", mapOf("2026-11" to 450.25), SettingsStore.s.value.shopUntracked)
+        val older = """{"kind":"remindly-data","items":[],"calls":[],"places":[]}"""
+        Backup.replaceData(context, Backup.parseData(older)!!)
+        assertEquals("a file from before 2.22 has no spend and changes none", mapOf("2026-11" to 450.25), SettingsStore.s.value.shopUntracked)
+        assertTrue(Backup.healSpend(mapOf("2026-11" to Double.NaN, "" to 4.0, "2026-12" to -1.0)).isEmpty())
     }
 
     // ---------------------------------------------------------------- B, D: asking

@@ -6,11 +6,14 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 
 /**
  * v1.35 — cross-device sync (Firestore). Phase 1b.
@@ -175,6 +178,48 @@ object SyncRepo {
             SettingsStore.applyRemote(cur.copy(settingsUpdatedAt = stamp))
             remoteWinsFirst = true
         }.onFailure { Logger.e(Stores.appContext, "SYNC", it, "first-sync priming failed; the phone's settings may be sent first") }
+    }
+
+    /**
+     * v2.22 (review fix): the account's records, read from the server before a merge. Pushes are
+     * plain `.set()` writes, so replaying the phone's records first would put an older phone version
+     * over a newer one in the account whenever both hold the same id. Null = could not be read.
+     */
+    suspend fun readAccountRecords(context: Context, uid: String): AccountRecords? = runCatching {
+        withTimeout(30_000) {
+            val r = root(uid)
+            suspend fun all(name: String): List<RemoteDoc> =
+                r.collection(name).get(Source.SERVER).await().documents.map { RemoteDoc(it.getString("json"), verOf(it)) }
+            AccountRecords(all("items"), all("calls"), all("places"), all("shops"))
+        }
+    }.getOrElse {
+        Logger.e(context, "SYNC", it, "the account's records could not be read before the merge; nothing is uploaded")
+        null
+    }
+
+    /**
+     * v2.22 (review fix): merges the account's records into the phone BEFORE the phone's records are
+     * offered to the account, with the same per-record rule the listeners use (the newer change wins,
+     * deletion markers included). Afterwards the phone holds, for every shared id, a version at least
+     * as new as the account's, so the replay that follows can no longer roll the account back.
+     */
+    internal fun applyAccountRecords(context: Context, records: AccountRecords) {
+        val items = ItemStore.items.value.associateBy { it.id }
+        applyItems(context, records.items.mapNotNull { d ->
+            mergeRecord(context, d.json, d.ver, Item::class.java) { items[it.id] }?.let { runCatching { healItem(it) }.getOrNull() }
+        })
+        val calls = CallStore.calls.value.associateBy { it.id }
+        applyCalls(context, records.calls.mapNotNull { d ->
+            mergeRecord(context, d.json, d.ver, CallReminder::class.java) { calls[it.id] }?.let { runCatching { healCall(it) }.getOrNull() }
+        })
+        val places = PlaceStore.places.value.associateBy { it.id }
+        applyPlaces(context, records.places.mapNotNull { d ->
+            mergeRecord(context, d.json, d.ver, GeoPlace::class.java) { places[it.id] }?.let { runCatching { healPlace(it) }.getOrNull() }
+        })
+        val shops = ShopStore.shops.value.associateBy { it.id }
+        applyShops(context, records.shops.mapNotNull { d ->
+            mergeRecord(context, d.json, d.ver, Shop::class.java) { shops[it.id] }?.let { runCatching { healShop(it) }.getOrNull() }
+        })
     }
 
     /** Start sync if opted-in and authed. Idempotent — safe to call on any state change. */
@@ -395,9 +440,18 @@ object SyncRepo {
             tasksGroups = (local.tasksGroups + remote.tasksGroups).distinct(),
             shopGroups = (local.shopGroups + remote.shopGroups).distinct(),
             learnTopics = (local.learnTopics + remote.learnTopics).distinct()
-        )
+        ).let { m ->
+            // v2.22 (review fix): after "Merge both" the phone's untracked spend must not vanish when the
+            // account's settings are adopted. Months only the phone had are kept; for a month both have,
+            // the account's amount stands (the phone's amount is in the pre-merge backup).
+            val carried = runCatching { LoginGate.takeMergeSpend(context) }
+                .onFailure { Logger.e(context, "SYNC", it, "the phone's untracked spend could not be carried into the merge; it is in the pre-merge backup") }
+                .getOrDefault(emptyMap())
+            if (carried.isEmpty()) m else m.copy(shopUntracked = carried + remote.shopUntracked)
+        }
         seenSettings = remote.settingsUpdatedAt
-        if (taskLists != remote.taskLists) SettingsStore.applyRemote(merged.copy(
+        // A merged result the account does not have yet is stamped newer, so it is sent back.
+        if (taskLists != remote.taskLists || merged.shopUntracked != remote.shopUntracked) SettingsStore.applyRemote(merged.copy(
             settingsUpdatedAt = maxOf(System.currentTimeMillis(), local.settingsUpdatedAt, remote.settingsUpdatedAt)
                 .let { if (it == Long.MAX_VALUE) it else it + 1L }
         ))

@@ -239,6 +239,15 @@ LC24 ☐ ANDROID: as "first" finish a shopping trip with a bill higher than the 
       appears in the month's budget line). Sign in as "second" → Keep separate. EXPECT: the budget line shows
       no untracked spend, on this phone and on another device signed in as "second". Restore the set-aside
       copy: the untracked spend of that month is back; Restore again: the amount does not double.
+LC25 ☐ ANDROID, review fix: on device X signed in as "first" edit a task's title. On the phone (fresh install,
+      NOT signed in) import an older backup that holds the same task with the old title. Sign in as "first"
+      → Merge both. EXPECT on device X: the task keeps its NEWER title (the phone did not overwrite it), and a
+      task deleted on X stays deleted. Tasks only the phone had appear on X.
+LC26 ☐ ANDROID, review fix: aeroplane mode right after choosing Merge both. EXPECT: "Could not check this
+      account", nothing uploaded, no "Backup saved" message; Try again after reconnecting merges.
+LC27 ☐ ANDROID: phone (not signed in) has untracked spend for last month, the account for this month only.
+      Merge both. EXPECT: both months show their amounts, on the phone and on another device of the account.
+      Backup & Restore → export data → the file contains the spend.
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 

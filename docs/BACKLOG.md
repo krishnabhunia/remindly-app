@@ -64,6 +64,20 @@ DECIDED 1 December 2026 (Krishna: "use recommendation", questions 22 to 24)
 | 23 | `calendarAccount` (the e-mail of the device calendar Remindly reads) also stays in the settings after a set-aside | Leave as is: it is a preference about calendars on this phone | no change |
 | 24 | The automated reviewer had not seen the fix commits | Ask it to review again | review requested on PR #33 after the push |
 
+REVIEW FIXES, ROUND 2 (automated review of commit 178f706, requested per decision 24; three findings, all confirmed against the code and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 4 | P1 — a merge replayed the phone's records before the account's were read, so an older phone version could overwrite a newer one (or a deletion marker) in the account when both hold the same id | Pushes are plain `.set()` writes and the "already sent" marks are cleared for a new account; the same start-up behaviour is open issue #23, defect 3 | ⚑ "Merge both" / "Merge into…" on an account that has data now reads the account's records from the server first and merges them into the phone with the listeners' own rule (newer change wins, deletion markers included). Only then is the phone linked. If the records cannot be read, the sheet says the check failed and nothing is uploaded. Cancel during the read drops the merge |
+| 5 | P2 — the phone's untracked spend was lost in a merge (the account's settings win the first exchange) and the pre-merge backup did not hold it | `applySettings` adopts the account's map; `exportDataJson` had no spend field | ⚑ The phone's spend is kept (device-only, cleared on any link change) and merged at the first exchange: months only the phone had are kept; for a month both have, the account's amount stands. ⚑ Data backups (daily, manual, pre-merge) now carry the spend; merge-import returns months the phone lacks, replace-import replaces it, files from before 2.22 change nothing |
+| 6 | P2 — restoring a set-aside copy took the copy's product–shop link whenever both had one | `associateBy` kept whichever came last | `mergeLinks`: the newer of "last price at" / "deleted at" wins; a tie keeps the phone's. Other restore merges already went by timestamp |
+
+Tests for round 2 (Android, 9 added, 697 in total): the merge end state (for every shared id the phone holds a version at least as new as the account's, deletion marker included, and the backup holds the phone's own versions) with its negative control; unreadable account records (nothing linked, no backup, the step refuses on its own, retry works); Cancel during the read; spend through a merge with its negative control; the kept spend never reaching a different ID; data backups with spend; link merge rule with its negative control. With the fixes removed 3 of them fail.
+
+Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.
+
+Open question 25 (for Krishna): a month that both the phone and the account have untracked spend for — keep the account's amount (built, recommended; the phone's is in the backup) or add the two?
+
 Known wart, not changed: on a phone that holds only shops, places or untracked spend the sheet reads "0 items, 0 call reminders and 0 lists", because the count line names those three kinds only.
 
 CLASS SWEEP — every path that can start a sync or an upload (the implicated mechanism), dispositioned:

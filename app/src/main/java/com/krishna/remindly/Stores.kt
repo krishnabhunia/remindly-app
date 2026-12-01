@@ -1066,7 +1066,10 @@ object Backup {
         val learnTopics: List<String> = emptyList(),
         // v2.11 (N48): the Buy lists travel with the items that point at them. Null on older files.
         val shopLists: List<ShopList>? = emptyList(),
-        val taskLists: List<TaskList>? = emptyList()
+        val taskLists: List<TaskList>? = emptyList(),
+        // v2.22: untracked spend per month ("yyyy-MM" → amount). It is data, so a data backup holds it.
+        // Null on older files and on blobs built without it: then an import leaves the phone's amounts alone.
+        val shopUntracked: Map<String, Double>? = null
     )
 
     data class SettingsBlob(val kind: String = "remindly-settings", val settings: AppSettings)
@@ -1078,10 +1081,16 @@ object Backup {
                 items = ItemStore.items.value, calls = CallStore.calls.value,
                 places = PlaceStore.places.value,
                 tasksGroups = s.tasksGroups, shopGroups = s.shopGroups, learnTopics = s.learnTopics,
-                shopLists = s.shopLists, taskLists = s.taskLists
+                shopLists = s.shopLists, taskLists = s.taskLists,
+                shopUntracked = s.shopUntracked
             )
         )
     }
+
+    /** Amounts from a file: only finite, positive numbers under a non-blank month key are kept. */
+    fun healSpend(m: Map<String, Double>?): Map<String, Double> = runCatching {
+        (m ?: emptyMap()).filter { (k, v) -> !k.isNullOrBlank() && v != null && v.isFinite() && v > 0.0 }
+    }.getOrDefault(emptyMap())
 
     fun exportSettingsJson(): String = gson.toJson(SettingsBlob(settings = SettingsStore.s.value))
 
@@ -1127,7 +1136,9 @@ object Backup {
                 shopGroups = (s.shopGroups + blob.shopGroups).distinct(),
                 learnTopics = (s.learnTopics + blob.learnTopics).distinct(),
                 shopLists = mergeShopLists(s.shopLists, blob.shopLists ?: emptyList()),   // v2.11 (N48): per id, latest wins
-                taskLists = mergeTaskLists(s.taskLists, blob.taskLists ?: emptyList())
+                taskLists = mergeTaskLists(s.taskLists, blob.taskLists ?: emptyList()),
+                // v2.22: months the phone lacks come back; a month it has keeps the phone's amount.
+                shopUntracked = healSpend(blob.shopUntracked) + s.shopUntracked
             )
         }
         ShopListStore.reconcile(context)   // v2.11 (N48): a ≤2.10 file has groups only — they become lists here
@@ -1143,7 +1154,9 @@ object Backup {
         SettingsStore.update { s ->
             s.copy(tasksGroups = blob.tasksGroups, shopGroups = blob.shopGroups, learnTopics = blob.learnTopics,
                 shopLists = blob.shopLists ?: emptyList(),
-                taskLists = mergeTaskLists(s.taskLists, blob.taskLists ?: emptyList()))
+                taskLists = mergeTaskLists(s.taskLists, blob.taskLists ?: emptyList()),
+                // v2.22: "replace" replaces the spend too, but only when the file carries it.
+                shopUntracked = blob.shopUntracked?.let(::healSpend) ?: s.shopUntracked)
         }
         ShopListStore.reconcile(context)   // v2.11 (N48)
         TaskListStore.reconcile(context)

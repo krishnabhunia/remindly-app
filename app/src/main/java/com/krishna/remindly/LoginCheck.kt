@@ -191,6 +191,33 @@ fun withoutListNames(s: AppSettings): AppSettings = s.copy(
  */
 fun withoutAccountData(s: AppSettings): AppSettings = withoutListNames(s).copy(shopUntracked = emptyMap())
 
+/** One record as the account holds it: the wire json and the sync schema it was written with. */
+data class RemoteDoc(val json: String?, val ver: Int)
+
+/** The account's records, read from the server before a merge (see SyncRepo.readAccountRecords). */
+data class AccountRecords(
+    val items: List<RemoteDoc> = emptyList(),
+    val calls: List<RemoteDoc> = emptyList(),
+    val places: List<RemoteDoc> = emptyList(),
+    val shops: List<RemoteDoc> = emptyList()
+)
+
+/**
+ * Product–shop links have no id of their own; the pair is the key and the newer of "last price at" and
+ * "deleted at" decides. A link from a restored copy replaces the phone's only when it is strictly newer,
+ * so restoring an older copy never rolls back a newer price or brings back a link deleted since.
+ */
+fun mergeLinks(current: List<ProductLink>, incoming: List<ProductLink>): List<ProductLink> {
+    fun stamp(l: ProductLink) = maxOf(l.lastAt, l.deletedAt ?: 0L)
+    val out = LinkedHashMap<Pair<Long, Long>, ProductLink>()
+    current.forEach { out[it.productId to it.shopId] = it }
+    incoming.forEach { inc ->
+        val ex = out[inc.productId to inc.shopId]
+        if (ex == null || stamp(inc) > stamp(ex)) out[inc.productId to inc.shopId] = inc
+    }
+    return out.values.toList()
+}
+
 /** A settings document is adopted only at the current sync schema and when it carries the settings. */
 fun settingsDocUsable(schemaVer: Int, json: String?): Boolean = schemaVer >= SyncRepo.SYNC_SCHEMA && !json.isNullOrBlank()
 
@@ -241,6 +268,7 @@ object LoginGate {
     private const val K_UID = "linkedUid"
     private const val K_EMAIL = "linkedEmail"
     private const val K_CHECKED = "linkChecked"
+    private const val K_MERGE_SPEND = "mergeSpend"       // the phone's untracked spend, until the first exchange of a merge
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -282,6 +310,7 @@ object LoginGate {
         runCatching {
             prefs(context).edit().apply {
                 if (uid.isNullOrEmpty()) { remove(K_UID); remove(K_EMAIL) } else { putString(K_UID, uid); putString(K_EMAIL, email ?: "") }
+                remove(K_MERGE_SPEND)          // belongs to one merge into one ID; never carried across a link change
                 putBoolean(K_CHECKED, true)
             }.commit()
         }.onFailure { Logger.e(context, "LOGIN", it, "account link could not be saved; sync stays off") }
@@ -290,6 +319,31 @@ object LoginGate {
 
     private fun currentUid(): String? = SyncAuth.current()
     private fun currentEmail(context: Context): String? = SyncAuth.currentEmail(context)
+
+    /**
+     * "Merge both" into an account that has settings: the account's settings win the first exchange, so
+     * the phone's untracked spend is kept here (device-only, survives a restart) until that exchange
+     * merges it back. [link] clears it, so it can never reach a different Google ID.
+     */
+    private fun keepMergeSpend(context: Context, spend: Map<String, Double>) {
+        if (spend.isEmpty()) return
+        runCatching { prefs(context).edit().putString(K_MERGE_SPEND, gson.toJson(spend)).commit() }
+            .onFailure { Logger.e(context, "LOGIN", it, "the phone's untracked spend could not be kept for the merge; it is in the pre-merge backup") }
+    }
+
+    /** Read once by the first settings exchange after a merge; empty when there is nothing to carry. */
+    fun takeMergeSpend(context: Context): Map<String, Double> {
+        val p = prefs(context)
+        val raw = p.getString(K_MERGE_SPEND, null) ?: return emptyMap()
+        p.edit().remove(K_MERGE_SPEND).commit()
+        val type = object : com.google.gson.reflect.TypeToken<Map<String, Double>>() {}.type
+        return runCatching { gson.fromJson<Map<String, Double>>(raw, type) ?: emptyMap() }
+            .getOrElse { Logger.e(context, "LOGIN", it, "the kept untracked spend could not be read; it is in the pre-merge backup"); emptyMap() }
+            .filterValues { it.isFinite() && it > 0.0 }
+    }
+
+    /** The account's records for a merge; tests replace it (there is no Firestore in unit tests). */
+    @Volatile internal var readAccount: suspend (Context, String) -> AccountRecords? = SyncRepo::readAccountRecords
 
     /** The cloud probe; tests replace it (there is no Firestore in unit tests). */
     @Volatile internal var probe: suspend (Context, String) -> CloudProbe = ::probeCloud
@@ -417,25 +471,38 @@ object LoginGate {
             var recheck = false
             try {
                 var result = check
+                var account: AccountRecords? = null
+                val uid = currentUid() ?: return@launch
+                val epoch = questionEpoch
+                // A read takes time. Cancel, Sign out, a dismissed sheet or a different Google ID in the
+                // meantime withdraws the choice: nothing is backed up, linked or uploaded.
+                fun withdrawn(): Boolean {
+                    if (questionEpoch == epoch && currentUid() == uid) return false
+                    Logger.e(app, "LOGIN", null, "the question was withdrawn while the cloud was read; $choice was not carried out")
+                    return true
+                }
                 // F "merge" was decided without reading the cloud: read it now, so the account's own
                 // settings can win the first exchange. No answer = nothing is uploaded.
                 if (choice == LoginChoice.BACKUP_AND_MERGE && result.cloud == CloudArea.UNKNOWN) {
-                    val uid = currentUid() ?: return@launch
-                    val epoch = questionEpoch
                     val probed = probe(app, uid)
-                    // The read takes time. Cancel, Sign out, a dismissed sheet or a different Google ID in
-                    // the meantime withdraws the choice: nothing is backed up, linked or uploaded.
-                    if (questionEpoch != epoch || currentUid() != uid) {
-                        Logger.e(app, "LOGIN", null, "the question was withdrawn while the cloud was read; $choice was not carried out")
-                        return@launch
-                    }
+                    if (withdrawn()) return@launch
                     if (probed.area == CloudArea.UNKNOWN) {
                         pending.value = result.copy(outcome = LoginOutcome.CHECK_FAILED)
                         return@launch
                     }
                     result = result.copy(cloud = probed.area, settingsDoc = probed.settingsDoc)
                 }
-                recheck = finish(app, result, choice) == Done.RECHECK
+                // Merging into an account that has data: read its records first, so the phone's records are
+                // reconciled with them before any is sent. No answer = nothing is uploaded.
+                if (choice == LoginChoice.BACKUP_AND_MERGE && result.cloud == CloudArea.HAS_DATA) {
+                    account = readAccount(app, uid)
+                    if (withdrawn()) return@launch
+                    if (account == null) {
+                        pending.value = result.copy(outcome = LoginOutcome.CHECK_FAILED)
+                        return@launch
+                    }
+                }
+                recheck = finish(app, result, choice, account) == Done.RECHECK
             } catch (t: Throwable) {
                 Logger.e(app, "LOGIN", t, "the chosen step could not be completed; sync stays off")
                 notice.value = "Cloud sync was not started: ${t.message ?: "unexpected error"}"
@@ -449,9 +516,16 @@ object LoginGate {
      * the backup / set-aside copy could not be written; RECHECK when the phone's state is no longer the
      * one the check looked at, or was just set aside; LINKED when the phone now belongs to the ID.
      */
-    internal fun finish(context: Context, check: LoginCheckResult, choice: LoginChoice): Done {
+    internal fun finish(context: Context, check: LoginCheckResult, choice: LoginChoice, account: AccountRecords? = null): Done {
         val uid = currentUid()
         if (uid == null || choice !in allowedChoices(check.outcome)) { pending.value = null; return Done.NOTHING }
+        val mergeIntoData = choice == LoginChoice.BACKUP_AND_MERGE && check.cloud == CloudArea.HAS_DATA
+        if (mergeIntoData && account == null) {
+            // Never replay the phone's records over an account whose records were not read.
+            Logger.e(context, "LOGIN", null, "merge refused: the account's records were not read")
+            notice.value = "The account's data could not be read, so nothing was uploaded."
+            return Done.NOTHING
+        }
         if (classifyDevice(deviceHasData(), linkedUid(context), uid) != check.device) {
             // Only valid for the state it looked at: check again instead of acting on stale facts.
             pending.value = null
@@ -479,12 +553,27 @@ object LoginGate {
                     notice.value = "The backup could not be written, so nothing was uploaded."
                     return Done.NOTHING
                 }
+                // With the backup safe: take the account's records into the phone first (the newer change
+                // wins per record), so what is sent afterwards can never be older than what the account has.
+                if (account != null) {
+                    val merged = runCatching { SyncRepo.applyAccountRecords(context, account) }
+                        .onFailure { Logger.e(context, "LOGIN", it, "the account's records could not be merged into the phone; nothing is uploaded") }
+                    if (merged.isFailure) {
+                        notice.value = "The account's data could not be merged, so nothing was uploaded. The backup was saved."
+                        return Done.NOTHING
+                    }
+                }
             }
             LoginChoice.LINK_ONLY -> Unit
         }
         // The account already has data: its settings (and the lists they carry) win the first exchange.
-        SyncRepo.primeFirstSync(firstSyncSettingsStamp(check.cloud, SettingsStore.s.value.settingsUpdatedAt, check.settingsDoc))
+        val localStamp = SettingsStore.s.value.settingsUpdatedAt
+        val firstStamp = firstSyncSettingsStamp(check.cloud, localStamp, check.settingsDoc)
+        val spend = SettingsStore.s.value.shopUntracked
+        SyncRepo.primeFirstSync(firstStamp)
         link(context, uid, currentEmail(context))
+        // ... but the phone's untracked spend is data, not a setting: keep it for that first exchange.
+        if (choice == LoginChoice.BACKUP_AND_MERGE && firstStamp != localStamp) keepMergeSpend(context, spend)
         pending.value = null
         val line = when (check.outcome) {
             LoginOutcome.START_FRESH -> "New account. Starting fresh; sync is on."
@@ -550,7 +639,9 @@ object LoginGate {
         pending.value = null; busy.value = false; notice.value = null; waiting.value = false; autoCheckedFor = null
         justSetAside = false
         questionEpoch = 0
+        prefs(context).edit().remove(K_MERGE_SPEND).commit()
         probe = ::probeCloud
+        readAccount = SyncRepo::readAccountRecords
     }
 }
 
@@ -589,7 +680,7 @@ object SetAside {
             groupIcons = b.groupIcons ?: emptyMap(),
             shopGroupOrder = b.shopGroupOrder ?: emptyList(),
             shopDefaultGroup = b.shopDefaultGroup ?: "",
-            shopUntracked = b.shopUntracked ?: emptyMap()
+            shopUntracked = Backup.healSpend(b.shopUntracked)
         )
     }.getOrNull()
 
@@ -618,7 +709,7 @@ object SetAside {
                     Backup.DataBlob(
                         items = blob.items, calls = blob.calls, places = blob.places,
                         tasksGroups = blob.tasksGroups, shopGroups = blob.shopGroups, learnTopics = blob.learnTopics,
-                        shopLists = blob.shopLists, taskLists = blob.taskLists
+                        shopLists = blob.shopLists, taskLists = blob.taskLists, shopUntracked = blob.shopUntracked
                     )
                 )
             )
@@ -679,7 +770,7 @@ object SetAside {
             ShopStore.replaceAll(mergeLatest(ShopStore.shops.value, blob.shops, { it.id }, { it.updatedAt }))
             CityStore.replaceAll(mergeLatest(CityStore.cities.value, blob.cities, { it.id }, { it.updatedAt }))
             ChainStore.replaceAll(mergeLatest(ChainStore.chains.value, blob.chains, { it.id }, { it.updatedAt }))
-            val links = (ProductStore.links.value + blob.productLinks).associateBy { it.productId to it.shopId }.values.toList()
+            val links = mergeLinks(ProductStore.links.value, blob.productLinks)
             ProductStore.replaceAll(mergeLatest(ProductStore.products.value, blob.products, { it.id }, { it.updatedAt }), links)
             // Icons of groups that are not lists, the default list and the untracked spend come back too.
             // What the phone has now wins (a month the phone already has keeps the phone's amount, so
