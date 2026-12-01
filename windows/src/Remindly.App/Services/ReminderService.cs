@@ -30,6 +30,12 @@ public sealed class ReminderService
 
     public bool AnyAlertOpen => _open.Count > 0;
 
+    /// <summary>Login check: closes every open alert. After a set-aside they show records that are no longer on this PC.</summary>
+    public void CloseAlerts()
+    {
+        foreach (var w in _open.ToList()) { try { w.Close(); } catch { } }
+    }
+
     public void Tick()
     {
         try

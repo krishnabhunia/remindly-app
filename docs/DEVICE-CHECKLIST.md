@@ -270,6 +270,8 @@ LC35 ☐ ANDROID, review fix: phone with data not linked to any ID, Cloud sync O
       question postponed (sheet swiped away). Close and reopen the app and at once open a task for editing.
       When the sheet appears choose Start blank. EXPECT: the editor is closed, you are on the same tab, the
       lists are empty; no task of the earlier data can be saved back.
+LC36 ☐ WINDOWS, review fix: let a call-back alert pop up and leave it open. Turn sync on for a different Google
+      ID → Keep separate. EXPECT: the alert window closes; the Calls page stays empty.
 
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 

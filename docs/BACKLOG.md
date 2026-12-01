@@ -126,6 +126,14 @@ REVIEW FIXES, ROUND 8 (automated review of commit 31cdc53: code review without f
 
 No unit test reaches the Compose tree; the test asserts the counter and the prompt. Device check LC35.
 
+REVIEW FIXES, ROUND 9 (automated security review of commit bc7f61a; one finding, confirmed and fixed on Windows)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 15 | P2 — Windows: a call-back alert window that is open during "Keep separate" keeps the call it was opened for; its Done / Snooze buttons write that copy back (`CompleteCall(call)` / `SnoozeCall(call)`), into the newly linked account | The item buttons of the same window re-read the record by id; the call buttons used the captured one | The call buttons act on the live record, like the item buttons, and do nothing when it is gone. Open alert windows are closed when data is set aside (`ReminderService.CloseAlerts`). Android alert screens and notification actions already work by id |
+
+No automated test (Windows app code; compiled and smoke-tested by CI). Device check LC36.
+
 Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.

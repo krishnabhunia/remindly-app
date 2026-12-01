@@ -60,8 +60,17 @@ public sealed class AlertWindow : Window
                 {
                     buttons.Children.Add(Ui.Primary("📞 Call", () => Act(() => InstallInfo.OpenUrl("tel:" + CallText.NormalizePhone(call.Number)))));
                     buttons.Children.Add(Ui.Btn("WhatsApp", () => Act(() => InstallInfo.OpenUrl(CallText.WhatsAppUrl(call.Number, call.Message)))));
-                    buttons.Children.Add(Ui.Btn("✓ Done", () => Act(() => App.Current.Main.Snack(state.CompleteCall(call)))));
-                    buttons.Children.Add(Ui.Btn($"Snooze {snooze} min", () => Act(() => state.SnoozeCall(call, snooze))));
+                    // Like the item buttons above: act on the record as it is NOW, never on the copy taken when
+                    // the alert opened. A call that was set aside or deleted meanwhile is not written back.
+                    buttons.Children.Add(Ui.Btn("✓ Done", () => Act(() =>
+                    {
+                        if (state.LiveCalls().FirstOrDefault(c => c.Id == alert.RecordId) is CallReminder now && !now.Done)
+                            App.Current.Main.Snack(state.CompleteCall(now));
+                    })));
+                    buttons.Children.Add(Ui.Btn($"Snooze {snooze} min", () => Act(() =>
+                    {
+                        if (state.LiveCalls().FirstOrDefault(c => c.Id == alert.RecordId) is CallReminder now) state.SnoozeCall(now, snooze);
+                    })));
                 }
                 break;
             case AlertKind.SHOPPING_DAY:
