@@ -191,7 +191,9 @@ object SyncRepo {
             val r = root(uid)
             suspend fun all(name: String): List<RemoteDoc> =
                 r.collection(name).get(Source.SERVER).await().documents.map { RemoteDoc(it.getString("json"), verOf(it)) }
-            AccountRecords(all("items"), all("calls"), all("places"), all("shops"))
+            val settings = r.collection("settings").document("app").get(Source.SERVER).await()
+                .takeIf { it.exists() }?.let { RemoteDoc(it.getString("json"), verOf(it)) }
+            AccountRecords(settings, all("items"), all("calls"), all("places"), all("shops"))
         }
     }.getOrElse {
         Logger.e(context, "SYNC", it, "the account's records could not be read before the merge; nothing is uploaded")
@@ -205,6 +207,17 @@ object SyncRepo {
      * as new as the account's, so the replay that follows can no longer roll the account back.
      */
     internal fun applyAccountRecords(context: Context, records: AccountRecords) {
+        // The account's lists first. Merging its tasks reconciles them against the lists on the phone, and a
+        // task whose list is not there loses its list; that altered task would then be sent back.
+        records.settings?.takeIf { settingsDocUsable(it.ver, it.json) }?.let { d -> decodeSettings(d.json) }?.let { remoteIn ->
+            val remote = SettingsStore.migrate(remoteIn)
+            SettingsStore.update { s ->
+                mirrorTaskListsIntoSettings(mirrorListsIntoSettings(s.copy(
+                    shopLists = mergeShopLists(s.shopLists, remote.shopLists),     // per id, latest wins: the same merge
+                    taskLists = mergeTaskLists(s.taskLists, remote.taskLists)      // the settings exchange does later
+                )))
+            }
+        }
         val items = ItemStore.items.value.associateBy { it.id }
         applyItems(context, records.items.mapNotNull { d ->
             mergeRecord(context, d.json, d.ver, Item::class.java) { items[it.id] }?.let { runCatching { healItem(it) }.getOrNull() }

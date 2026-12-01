@@ -37,8 +37,9 @@ class V222LoginGateTest {
     }
 
     /** What the account holds when a merge reads it (records as the wire carries them). */
-    private fun accountHolds(items: List<Item> = emptyList(), calls: List<CallReminder> = emptyList()) {
+    private fun accountHolds(items: List<Item> = emptyList(), calls: List<CallReminder> = emptyList(), settings: AppSettings? = null) {
         val records = AccountRecords(
+            settings = settings?.let { RemoteDoc(gson.toJson(it), SyncRepo.SYNC_SCHEMA) },
             items = items.map { RemoteDoc(gson.toJson(it), SyncRepo.SYNC_SCHEMA) },
             calls = calls.map { RemoteDoc(gson.toJson(it), SyncRepo.SYNC_SCHEMA) }
         )
@@ -529,6 +530,33 @@ class V222LoginGateTest {
         // ... and the phone's own versions are in the backup that was written before any of it.
         val backup = backupFolder().listFiles()!!.first { it.name.startsWith("pre-cloud-sync-") }.readText()
         assertTrue(backup.contains("Phone, older"))
+    }
+
+    @Test fun mergeTakesTheAccountsListsBeforeItsTasks_soTheyKeepTheirList() {
+        val office = TaskList(id = 70L, name = "Office", createdAt = 1L, updatedAt = 1L)
+        val inOffice = task(41L, "Send the report", 200L).copy(listId = 70L, group = "Office")
+        ItemStore.replaceAll(listOf(task(43L, "Only on the phone", 120L)))
+        accountHolds(items = listOf(inOffice), settings = AppSettings(settingsUpdatedAt = 5_000L, taskLists = listOf(office)))
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.BACKUP_AND_MERGE)
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        val merged = ItemStore.items.value.first { it.id == 41L }
+        assertEquals("the account's task must still be in its list when the phone sends it back", 70L, merged.listId)
+        assertEquals("Office", merged.group)
+        assertEquals(listOf(70L), liveTaskLists(SettingsStore.s.value.taskLists).map { it.id })
+    }
+
+    @Test fun negativeControl_withoutTheAccountsLists_theSameTaskLosesItsList() {
+        val inOffice = task(41L, "Send the report", 200L).copy(listId = 70L, group = "Office")
+        ItemStore.replaceAll(listOf(task(43L, "Only on the phone", 120L)))
+        accountHolds(items = listOf(inOffice))                    // records only, as the merge read them before
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)
+        LoginGate.choose(context, LoginGate.pending.value!!, LoginChoice.BACKUP_AND_MERGE)
+        assertNull(ItemStore.items.value.first { it.id == 41L }.listId)
     }
 
     @Test fun negativeControl_withoutTheAccountsRecords_thePhoneWouldReplayItsOlderVersion() {

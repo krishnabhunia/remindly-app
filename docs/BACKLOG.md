@@ -134,6 +134,17 @@ REVIEW FIXES, ROUND 9 (automated security review of commit bc7f61a; one finding,
 
 No automated test (Windows app code; compiled and smoke-tested by CI). Device check LC36.
 
+REVIEW FIXES, ROUND 10 (two more findings of the reviews of 6d55406 and bc7f61a)
+
+| SrNo. | Finding | Confirmed how | Result |
+|---|---|---|---|
+| 16 | P2 — a merge took the account's tasks into the phone before the account's lists were there; reconciling them cleared the list of every task whose list the phone did not know, and that altered task was then sent back | `seedTaskLists` / `seedShopLists` clear `listId` (and `group`) of a stamped item whose list is not on the phone; the merge added in round 2 applied the records before the settings | Fixed: the merge also reads the account's settings document and merges its lists into the phone (per id, latest wins) before its records. Test with negative control |
+| 17 | P2 (security review) — a phone that holds only names a person typed (Learn topics, group names, icons) counts as empty, so a first sign-in links it without the copy-or-blank question and the names are uploaded with the settings | True as described: `blobHasData` counts records, lists and spend only. This was the rule from the first build and a test pins it ("a phone with only groups is still empty") | NOT changed: it reverses a rule of the approved build, so it is question 26 for Krishna. A phone that belongs to a different Google ID is always asked, so names never cross from one ID to another on this path |
+
+Related, older than this PR and not changed (from reading the code, not reproduced): on an ordinary first download the items can arrive before the settings; `TaskListStore.reconcile` would then clear the list of tasks whose list has not arrived yet (on the phone only; echo suppression keeps that from being sent). Worth its own issue.
+
+Tests for round 10 (Android, 2 added, 711 in total).
+
 Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.

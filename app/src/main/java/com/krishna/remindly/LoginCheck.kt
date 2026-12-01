@@ -200,6 +200,8 @@ data class RemoteDoc(val json: String?, val ver: Int)
 
 /** The account's records, read from the server before a merge (see SyncRepo.readAccountRecords). */
 data class AccountRecords(
+    /** The account's settings document: its lists must be on the phone before its tasks are merged in. */
+    val settings: RemoteDoc? = null,
     val items: List<RemoteDoc> = emptyList(),
     val calls: List<RemoteDoc> = emptyList(),
     val places: List<RemoteDoc> = emptyList(),
