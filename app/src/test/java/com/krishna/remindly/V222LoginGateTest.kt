@@ -52,6 +52,15 @@ class V222LoginGateTest {
         apply.invoke(SyncRepo, context, remote)
     }
 
+    /** The same path for a snapshot that came from the phone's Firestore cache, not yet from the server. */
+    private fun cachedSettingsArrive(remote: AppSettings) {
+        val apply = SyncRepo::class.java.getDeclaredMethod(
+            "applySettings", Context::class.java, AppSettings::class.java, Boolean::class.javaPrimitiveType
+        )
+        apply.isAccessible = true
+        apply.invoke(SyncRepo, context, remote, false)
+    }
+
     private fun task(id: Long, title: String, updatedAt: Long, deletedAt: Long? = null) =
         Item(id = id, tab = Tab.TASKS, title = title, createdAt = 10L, updatedAt = updatedAt, deletedAt = deletedAt)
 
@@ -422,6 +431,25 @@ class V222LoginGateTest {
         assertFalse(SyncRepo.settingsHeldFor(context, "uid-first"))
         settingsArrive(AppSettings(settingsUpdatedAt = 5_000L, shopLists = listOf(ShopList(id = 46L, name = "Groceries", updatedAt = 5L))))
         assertTrue("the account's list never reached the phone that is about to overwrite it", SettingsStore.s.value.shopLists.isEmpty())
+    }
+
+    @Test fun aCachedCopyOfTheAccountsSettings_isShown_butDoesNotEndTheWait() {
+        signIn("uid-first", "first.id@gmail.com")
+        cloudIs(CloudArea.HAS_DATA)
+        SyncRepo.startIfEnabled(context)                          // case C, waiting
+        SyncRepo.forgetProcessStateForTest()                      // the app was closed and reopened, offline
+        SyncRepo.startIfEnabled(context)
+
+        // The phone's cache answers first, with the document as it was when the account was checked.
+        cachedSettingsArrive(AppSettings(settingsUpdatedAt = 5_000L, shopLists = listOf(ShopList(id = 46L, name = "Groceries", updatedAt = 5L))))
+        assertEquals("the cached lists are shown", listOf(46L), liveLists(SettingsStore.s.value.shopLists).map { it.id })
+        assertTrue("but nothing is sent on the strength of a cache", SyncRepo.settingsHeldFor(context, "uid-first"))
+
+        // The server answers: meanwhile another device added a list.
+        settingsArrive(AppSettings(settingsUpdatedAt = 6_000L, shopLists = listOf(
+            ShopList(id = 46L, name = "Groceries", updatedAt = 5L), ShopList(id = 47L, name = "Pharmacy", updatedAt = 6L))))
+        assertEquals(setOf(46L, 47L), liveLists(SettingsStore.s.value.shopLists).map { it.id }.toSet())
+        assertFalse("only now may the phone send", SyncRepo.settingsHeldFor(context, "uid-first"))
     }
 
     // ---------------------------------------------------------------- review fix 11: an open Settings page at the boundary

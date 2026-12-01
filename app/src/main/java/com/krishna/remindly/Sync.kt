@@ -335,7 +335,10 @@ object SyncRepo {
             } ?: return@addSnapshotListener
             if (inc.isNotEmpty()) applyShops(context, inc)
         }
-        regs += r.collection("settings").document("app").addSnapshotListener { snap, e ->
+        // Metadata changes included (this listener only): the step from "read from the phone's cache" to
+        // "confirmed by the server" must arrive even when the document is the same, because the wait for
+        // the account's settings ends only on a server-backed snapshot.
+        regs += r.collection("settings").document("app").addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, e ->
             if (e != null) { Logger.e(context, "SYNC", e, "settings listen").also { Degrades.raise(context, Degrades.SYNC, "settings listen failed") }; return@addSnapshotListener }
             val doc = snap ?: return@addSnapshotListener
             val rv = verOf(doc)
@@ -361,7 +364,7 @@ object SyncRepo {
             }
             val remote = decodeSettings(doc.getString("json"))
             if (remote == null) { runCatching { stopWaiting() }; return@addSnapshotListener }   // unreadable: nothing to wait for
-            applySettings(context, remote)
+            applySettings(context, remote, fromServer = !doc.metadata.isFromCache)
         }
     }
 
@@ -440,7 +443,14 @@ object SyncRepo {
         }
     }
 
-    private fun applySettings(context: Context, remoteIn: AppSettings) {
+    private fun applySettings(context: Context, remoteIn: AppSettings) = applySettings(context, remoteIn, fromServer = true)
+
+    /**
+     * [fromServer] false = the snapshot came from the phone's own Firestore cache. While the account's
+     * settings are awaited such a snapshot is shown (adopted) but does NOT end the wait: the cache can be
+     * older than what another device wrote meanwhile, and sending the merged result then would overwrite it.
+     */
+    private fun applySettings(context: Context, remoteIn: AppSettings, fromServer: Boolean) {
         // v2.22: true while this phone was linked to an account whose settings must win the first exchange
         // and they have not arrived yet. Then they are adopted whatever the stamps say: a preference
         // changed on the phone in the meantime has a newer stamp, and must not make the phone skip them.
@@ -476,7 +486,7 @@ object SyncRepo {
         }
         seenSettings = remote.settingsUpdatedAt
         // The account's settings are in: uploads are released (see pushSettings) before the merged result is stored.
-        if (awaited) runCatching { LoginGate.accountSettingsArrived(context) }
+        if (awaited && fromServer) runCatching { LoginGate.accountSettingsArrived(context) }
         // A merged result the account does not have yet is stamped newer, so it is sent back.
         if (taskLists != remote.taskLists || merged.shopUntracked != remote.shopUntracked) SettingsStore.applyRemote(merged.copy(
             settingsUpdatedAt = maxOf(System.currentTimeMillis(), local.settingsUpdatedAt, remote.settingsUpdatedAt)
@@ -487,7 +497,7 @@ object SyncRepo {
         TaskListStore.reconcile(context)
         ShopListStore.rescheduleShoppingDays(context)
         // Open Settings pages took their snapshot before this; "Discard" must not put that back over it.
-        if (awaited) runCatching { LoginGate.accountBoundary() }
+        if (awaited && fromServer) runCatching { LoginGate.accountBoundary() }
     }
 
     // ---------------------------------------------------------------- local -> remote

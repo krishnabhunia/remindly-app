@@ -110,6 +110,14 @@ Class sweep on Android for the same thing (a timed Undo holding the record itsel
 
 No automated test for round 6: the Windows snackbar and the two Compose states live in UI code that the unit tests do not reach (Windows app code is compiled and smoke-tested by CI only). Device checks LC33 and LC34.
 
+REVIEW FIXES, ROUND 7 (automated review of commit 6d55406; one finding, confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 13 | P1 — after a restart the settings listener can answer first from the phone's own Firestore cache (filled by the account check). That cached copy ended the wait, and the merged result could then be sent over newer settings another device wrote meanwhile | `applySettings` did not look at `isFromCache`; `stopWaiting` already did | A cached snapshot is shown (adopted) but does not end the wait; only a server-backed one does. The settings listener now includes metadata changes, so the step from cache to server arrives even when the document is unchanged |
+
+Test for round 7 (Android, 1 added, 709 in total): a cached copy is shown and keeps the hold; the server copy releases it.
+
 Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.
