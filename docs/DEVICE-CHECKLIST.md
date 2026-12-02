@@ -184,7 +184,7 @@ X10 ☐ ⚑ Notifications denied (from X2): set a 1-minute Alarm item. Record wh
 ## AS. ANDROID ACCOUNT SWITCHER (2.24.0, issue #36) — one phone, TWO Google IDs: "first" and "second"
 
 Automated: the rules, the switch order, alarms cancelled and armed again, the upload gate during a switch, the cap,
-sign out, remove, Missed while away (40 tests with negative controls). NOT automated: everything below — nobody has
+sign out, remove, Missed while away, the catch-up after switching back (41 tests with negative controls). NOT automated: everything below — nobody has
 used this on a real phone yet. Persistence: act → verify → close + reopen → verify → reboot → verify.
 
 UPGRADE

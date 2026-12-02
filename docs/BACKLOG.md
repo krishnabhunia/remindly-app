@@ -261,7 +261,7 @@ THE RULES: `files/accounts.json` lists the saved Google IDs (at most 5), which o
 |---|---|---|
 | 1 | Rules with no Android in them: saved list, cap, folders, names, colours, linked, switch order, Missed while away | new `app/.../Accounts.kt` |
 | 2 | `accounts.json` (temp file + rename; damaged file kept aside) | `Accounts.kt` (`AccountStore`) |
-| 3 | The engine: sign-in router, switch, sign out, remove (backup first), rename, session check at app start | `Accounts.kt` (`Accounts`) |
+| 3 | The engine: sign-in router, switch, catch-up for the account that becomes active (repeats roll, due items return, as at app start), sign out, remove (backup first), rename, session check at app start | `Accounts.kt` (`Accounts`) |
 | 4 | Every store reads the active folder; `Stores.reloadAll()` | `Stores.kt`, `Calls.kt` |
 | 5 | The login-check link follows the active folder; a linked ID is saved as an account; sheet G's "Sign out" goes through the switcher | `LoginCheck.kt` |
 | 6 | App start: Firebase may only be signed in as the active account | `RemindlyApp.kt` |
@@ -285,7 +285,7 @@ THE RULES: `files/accounts.json` lists the saved Google IDs (at most 5), which o
 THREE COMPANIONS
 - Exception handling: a switch is all or nothing. A failed Google or Firebase sign-in changes nothing and sync of the current ID resumes. If `accounts.json` cannot be saved, the alarms that were just cancelled are armed again and the phone stays on the previous ID. If anything fails after the swap, the previous folder, link and alarms are put back. Each case says so in one line. A damaged `accounts.json` is kept as `accounts.json.broken-<time>` and the phone goes on showing the data it is linked to. A remove stops when the backup copy cannot be written.
 - Logging: `Logger.e` with tag ACCOUNT on every failed step of a switch, a refused silent sign-in, a refused sixth ID, a session of another ID found at app start, a failed save of `accounts.json`, a failed backup before a removal.
-- Tests: `V224AccountsTest` (22, rules) and `V224AccountSwitchTest` (18, the engine against the real stores and the shadowed AlarmManager); 751 Android tests in total, all passing. End-state tests in the words of the design: "after switching to Work, no alarm of Personal is scheduled" and "after switching back, every alarm of Personal is scheduled again". Negative controls, each run by breaking the code: no silence step (4 tests fail), the link does not follow the switch (2), one folder for all accounts (7), no re-arm (4). Device checklist: section AS.
+- Tests: `V224AccountsTest` (22, rules) and `V224AccountSwitchTest` (19, the engine against the real stores and the shadowed AlarmManager); 752 Android tests in total, all passing. End-state tests in the words of the design: "after switching to Work, no alarm of Personal is scheduled" and "after switching back, every alarm of Personal is scheduled again". Negative controls, each run by breaking the code: no silence step (4 tests fail), the link does not follow the switch (2), one folder for all accounts (7), no re-arm (4). Device checklist: section AS.
 
 AS BUILT, DIFFERENT FROM THE DRAWING: listed in section 5 of `docs/design/remindly-2.21.0.D4-design.html`. The main one: the existing data is NOT moved into `accounts/<uid>/` on upgrade; it stays where it is and `accounts.json` records its owner, so an upgrade cannot lose or misplace a file.
 

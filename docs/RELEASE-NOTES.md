@@ -15,7 +15,7 @@
 - **Unchanged:** Personal PIN, permissions and update settings stay per phone, not per account. Windows and macOS are not changed.
 - **Limitation:** switching back is silent only if Google allows it; if Google refuses, its account chooser opens (one extra tap). Calendar events Remindly wrote for a paused ID stay in the calendar. Daily backups cover the active ID only.
 - **Alternative without the switcher:** a second, fully separate Remindly in Samsung Secure Folder still works; then both IDs ring at the same time.
-- **Verification:** the rules and the switch are covered by 40 automated tests with negative controls (after switching to Work no alarm of Personal is scheduled; after switching back every alarm is scheduled again; a failed step changes nothing). Real sign-ins with two Google IDs, the silent switch back, notifications and a restart of the phone are device checks (DEVICE-CHECKLIST section AS).
+- **Verification:** the rules and the switch are covered by 41 automated tests with negative controls (after switching to Work no alarm of Personal is scheduled; after switching back every alarm is scheduled again; a failed step changes nothing). Real sign-ins with two Google IDs, the silent switch back, notifications and a restart of the phone are device checks (DEVICE-CHECKLIST section AS).
 
 Implementation: [Issue #36](https://github.com/krishnabhunia/remindly-app/issues/36) · design `docs/design/remindly-2.21.0.D4-design.html`.
 

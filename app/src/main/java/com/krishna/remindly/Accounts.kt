@@ -484,6 +484,7 @@ object Accounts {
                     val titles = missedWhileAway(ItemStore.items.value, CallStore.calls.value, pausedAt, now)
                     if (titles.isNotEmpty()) missed.value = MissedSummary(target.name, titles)
                 }
+                catchUp(context)      // after the summary: rolling a repeat forward would hide that it was missed
                 runCatching { SyncRepo.startIfEnabled(context) }.onFailure { Logger.e(context, "ACCOUNT", it, "sync did not start after the switch") }
                 runCatching { ShareStore.startIfSignedIn(context) }
             } catch (t: Throwable) {
@@ -604,6 +605,21 @@ object Accounts {
             Geofencer.registerAll(context)
         }.onFailure { Logger.e(context, "ACCOUNT", it, "alarms or geofences could not be armed after the switch") }
         runCatching { RemindlyWidget.refresh(context); TodayWidget.refresh(context) }
+    }
+
+    /**
+     * What app start does for the data on screen, done again for the account that just became active: repeats that
+     * passed their day while it was paused roll forward, items and calls due back return, yesterday's marks clear.
+     */
+    internal fun catchUp(context: Context) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            Alerts.rollAllMissed(context)
+            resurrectDue(ItemStore.items.value, now).forEach { ItemStore.upsert(it); AlarmScheduler.scheduleForItem(context, it) }
+            clearStaleOos(ItemStore.items.value, now).forEach { ItemStore.upsert(it) }
+            resurrectCallsDue(CallStore.calls.value, now).forEach { CallStore.upsert(it); AlarmScheduler.scheduleCallRecur(context, it) }
+            TIME_FORMAT = SettingsStore.s.value.timeFormat
+        }.onFailure { Logger.e(context, "ACCOUNT", it, "the catch-up after the switch failed; it runs again at the next app start") }
     }
 
     /**

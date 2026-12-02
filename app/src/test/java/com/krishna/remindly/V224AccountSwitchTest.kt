@@ -303,6 +303,27 @@ class V224AccountSwitchTest {
         assertEquals(listOf("Call the bank"), m.titles)
     }
 
+    @Test fun switchingBack_catchesUpLikeAnAppStart_aDailyRepeatRollsToToday() {
+        addSecond()
+        // Three days pass while Work is active: Personal's daily task was last due three days ago.
+        val threeDaysAgo = System.currentTimeMillis() - 3 * 86_400_000L
+        val f = Accounts.state.value
+        AccountStore.save(context, f.copy(accounts = f.accounts.map { if (it.uid == "uid-first") it.copy(pausedAt = threeDaysAgo - 60_000L) else it }))
+        File(context.filesDir, "items.json").writeText(gson.toJson(listOf(
+            Item(id = 60, tab = Tab.TASKS, title = "Take the tablets", dueAt = threeDaysAgo, repeatMode = "DAILY")
+        )))
+
+        Accounts.switchTo(context, "uid-first")
+
+        val rolled = ItemStore.get(60)!!
+        val midnight = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertTrue("the repeat is on today or later again, as after an app start", rolled.dueAt!! >= midnight)
+        assertTrue("the days it was missed are kept on the item", rolled.missedAt.isNotEmpty())
+        assertEquals("and the summary still names it, because it is taken before the roll", listOf("Take the tablets"), Accounts.missed.value!!.titles)
+    }
+
     @Test fun aFirstSwitchToANewAccount_hasNothingToSummarise() {
         addSecond()
         assertNull(Accounts.missed.value)
