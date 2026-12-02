@@ -209,6 +209,10 @@ class V224AccountSwitchTest {
             assertEquals(listOf("Pay rent"), titles())
             assertTrue("its alarm is armed again after the stopped switch", dueCode(41) in codes())
             assertTrue(Accounts.notice.value!!.contains("still on Personal"))
+            // Review finding (PR #37): Firebase had already signed in as the second ID. It must not stay that way over
+            // Personal's data: the session goes back to the first ID before anything resumes.
+            assertEquals("uid-first", SyncAuth.testUid)
+            assertFalse(Accounts.busy.value)
         } finally { file.deleteRecursively() }
     }
 
@@ -225,6 +229,42 @@ class V224AccountSwitchTest {
         assertTrue(dueCode(41) in codes())
     }
 
+    @Test fun ifTheSwapFails_andGoogleWillNotGiveThePreviousSessionBack_firebaseIsSignedOut() {
+        val file = File(context.filesDir, "accounts.json")
+        file.delete(); file.mkdirs(); File(file, "blocker").writeText("x")
+        try {
+            // Google signs the second ID in, but refuses a silent sign-in of the first afterwards.
+            Accounts.silentToken = { _, _, done -> done(null) }
+            addSecond()
+            assertNull("no session of the second ID may stay over Personal's data", SyncAuth.testUid)
+            assertEquals(listOf("Pay rent"), titles())
+            assertFalse("and nothing of Personal can be uploaded", LoginGate.allows(context, "uid-second"))
+            assertFalse(Accounts.busy.value)
+        } finally { file.deleteRecursively() }
+    }
+
+    // ---------------------------------------------------------------- one change at a time
+
+    @Test fun whileASwitchIsUnderWay_anAccountCannotBeRemovedOrRenamed() {
+        addSecond()
+        Accounts.switchTo(context, "uid-first")
+        // Google has not answered yet for the switch back to the second ID.
+        var answer: ((String?, String?) -> Unit)? = null
+        Accounts.firebaseSignIn = { _, _, done -> answer = done }
+        Accounts.switchTo(context, "uid-second")
+        assertTrue(Accounts.busy.value)
+
+        assertTrue(Accounts.remove(context, "uid-second")!!.contains("A switch is under way"))
+        assertTrue(Accounts.rename(context, "uid-second", "Office")!!.contains("A switch is under way"))
+        assertNotNull("the account is still there", findAccount(Accounts.state.value, "uid-second"))
+        assertTrue(File(context.filesDir, "accounts/uid-second").exists())
+
+        SyncAuth.testUid = "uid-second"; SyncAuth.testEmail = "second.id@gmail.com"
+        answer!!("uid-second", "second.id@gmail.com")
+        assertEquals("uid-second", Accounts.state.value.active)
+        assertFalse(Accounts.busy.value)
+    }
+
     // ---------------------------------------------------------------- the cap
 
     @Test fun aSixthGoogleId_isRefused_andNothingChanges() {
@@ -236,6 +276,44 @@ class V224AccountSwitchTest {
         assertEquals(active, Accounts.state.value.active)
         assertTrue(Accounts.notice.value!!.contains("5 of 5"))
         assertEquals("Firebase was never signed in as the refused ID", "uid-id5", SyncAuth.testUid)
+    }
+
+    @Test fun theCapAlsoCounts_whileThePhoneShowsNoAccount() {
+        for (i in 2..5) Accounts.onGoogleSignedIn(context, "id$i@gmail.com", token("id$i@gmail.com"))
+        assertTrue(Accounts.signOutActive(context))
+        assertEquals("", Accounts.state.value.active)
+        assertEquals(5, Accounts.state.value.accounts.size)
+
+        Accounts.onGoogleSignedIn(context, "id6@gmail.com", token("id6@gmail.com"))
+
+        assertEquals("a sixth ID is refused on the ordinary sign-in path too", 5, Accounts.state.value.accounts.size)
+        assertTrue(Accounts.notice.value!!.contains("5 of 5"))
+        assertNull("Firebase was never signed in as the refused ID", SyncAuth.testUid)
+        // Negative control: an ID that IS saved still signs in from here.
+        Accounts.onGoogleSignedIn(context, "id3@gmail.com", token("id3@gmail.com"))
+        assertEquals("uid-id3", Accounts.state.value.active)
+    }
+
+    // ---------------------------------------------------------------- a login check that was still running
+
+    @Test fun aCheckStillRunningForOneNewId_doesNotLeaveTheNextNewIdUnchecked() {
+        // The cloud does not answer yet for the second ID…
+        val slow = kotlinx.coroutines.CompletableDeferred<CloudProbe>()
+        LoginGate.probe = { _, uid -> if (uid == "uid-second") slow.await() else CloudProbe(CloudArea.EMPTY) }
+        addSecond()
+        assertTrue("its check is waiting for the cloud", LoginGate.busy.value)
+        assertFalse(findAccount(Accounts.state.value, "uid-second")!!.linked)
+
+        // …and meanwhile a third ID is added. Its own check cannot start while the first one is busy.
+        Accounts.onGoogleSignedIn(context, "third.id@gmail.com", token("third.id@gmail.com"))
+        assertEquals("uid-third.id", Accounts.state.value.active)
+
+        slow.complete(CloudProbe(CloudArea.EMPTY))
+
+        assertFalse(LoginGate.busy.value)
+        assertTrue("the third ID is checked and linked once the old check has ended", findAccount(Accounts.state.value, "uid-third.id")!!.linked)
+        assertEquals("uid-third.id", LoginGate.linkedUid(context))
+        assertFalse("the answer for the second ID was not applied to the third ID's folder", findAccount(Accounts.state.value, "uid-second")!!.linked)
     }
 
     // ---------------------------------------------------------------- sign out, sign in again
@@ -350,5 +428,73 @@ class V224AccountSwitchTest {
         assertTrue(context.filesDir.listFiles()!!.any { it.name.startsWith("accounts.json.broken-") })
         Stores.reloadAll()
         assertEquals(listOf("Pay rent"), titles())
+    }
+
+    /**
+     * Review finding (PR #37, P1): with the second ID active, the login-check link names the second ID. A damaged
+     * accounts.json was rebuilt from that link and gave the files folder — the FIRST ID's data — to the second ID,
+     * so the first ID's records could have been uploaded into the second ID's cloud area.
+     */
+    @Test fun aDamagedAccountsFile_whileTheSecondIdIsActive_neverGivesTheFirstIdsDataToTheSecondId() {
+        addSecond()
+        ItemStore.upsert(task(77, "Send the weekly status note"))
+        assertEquals("uid-second", LoginGate.linkedUid(context))
+        File(context.filesDir, "accounts.json").writeText("{ not json")
+        File(context.filesDir, "accounts.json.bak").delete()          // the backup copy is gone too
+
+        AccountStore.load(context)
+        Stores.reloadAll()
+
+        val f = Accounts.state.value
+        assertEquals("both IDs are found again from the note in their folders", listOf("uid-first", "uid-second"), f.accounts.map { it.uid })
+        assertEquals("", findAccount(f, "uid-first")!!.folder)
+        assertEquals("accounts/uid-second", findAccount(f, "uid-second")!!.folder)
+        assertEquals("uid-second", f.active)
+        assertEquals("the second ID still sees only its own task", listOf("Send the weekly status note"), titles())
+        assertFalse("the first ID's task is not on screen under the second ID", titles().contains("Pay rent"))
+    }
+
+    @Test fun aDamagedAccountsFile_withNothingLeftToTellWhoOwnsWhat_showsNoAccount_andUploadsNothing() {
+        addSecond()
+        File(context.filesDir, "accounts.json").writeText("{ not json")
+        File(context.filesDir, "accounts.json.bak").delete()
+        File(context.filesDir, AccountStore.OWNER_NOTE).delete()
+        File(context.filesDir, "accounts/uid-second/" + AccountStore.OWNER_NOTE).delete()
+
+        AccountStore.load(context)
+        Stores.reloadAll()
+
+        assertEquals("nothing is assumed", "", Accounts.state.value.active)
+        assertTrue(Accounts.state.value.accounts.isEmpty())
+        assertNull("the data on screen is linked to nobody", LoginGate.linkedUid(context))
+        assertFalse("so the signed-in second ID cannot upload it", LoginGate.allows(context, "uid-second"))
+        assertFalse(LoginGate.allows(context, "uid-first"))
+        assertEquals("the files folder's data is shown as this phone's own, to be asked about at the next sign-in", listOf("Pay rent"), titles())
+    }
+
+    @Test fun aDamagedAccountsFile_isRebuiltFromItsBackupCopy_andTheLinkFollowsTheFolder() {
+        addSecond()
+        Accounts.switchTo(context, "uid-first")                         // the backup copy now says: second active
+        assertEquals("uid-first", LoginGate.linkedUid(context))
+        File(context.filesDir, "accounts.json").writeText("{ not json")
+
+        AccountStore.load(context)
+        Stores.reloadAll()
+
+        val f = Accounts.state.value
+        assertEquals(2, f.accounts.size)
+        // Whichever account the backup copy names as active, the link names the owner of THAT folder — never another ID.
+        val owner = activeAccount(f)?.takeIf { it.linked }?.uid
+        assertEquals(owner, LoginGate.linkedUid(context))
+        assertEquals(if (f.active == "uid-first") listOf("Pay rent") else emptyList<String>(), titles())
+    }
+
+    @Test fun everySave_leavesAnOwnerNoteInEachAccountsFolder() {
+        addSecond()
+        assertTrue(File(context.filesDir, AccountStore.OWNER_NOTE).readText().contains("uid-first"))
+        assertTrue(File(context.filesDir, "accounts/uid-second/" + AccountStore.OWNER_NOTE).readText().contains("uid-second"))
+        // Signing out of everything: the "no account" folder carries no note.
+        Accounts.signOutActive(context)
+        assertFalse(File(context.filesDir, LOCAL_ACCOUNT_FOLDER + "/" + AccountStore.OWNER_NOTE).exists())
     }
 }

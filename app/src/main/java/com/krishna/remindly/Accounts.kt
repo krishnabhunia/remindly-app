@@ -169,6 +169,18 @@ fun upgradeAccounts(linkedUid: String?, linkedEmail: String?): AccountsFile =
         )
     )
 
+/**
+ * Rebuilds the list when accounts.json is lost or damaged, from the owner note kept inside each account's folder.
+ * The login-check link ([linkedUid]) is only used to choose which of the FOUND accounts was active; it never
+ * decides who owns a folder. With no matching account the phone shows "no account", so nothing is assumed and
+ * nothing can be uploaded until the login check has asked.
+ */
+fun recoverAccounts(owners: List<SavedAccount>, linkedUid: String?): AccountsFile {
+    val healed = healAccounts(AccountsFile(accounts = owners, localFolder = null))
+    val active = healed.accounts.firstOrNull { it.uid == linkedUid && it.linked }?.uid ?: ""
+    return healed.copy(active = active, localFolder = if (active.isEmpty()) freeLocalFolder(healed.accounts) else null)
+}
+
 /** Adds a Google ID with a folder of its own. The second value says why not (the cap), or is null. */
 fun withAccountAdded(file: AccountsFile, uid: String, email: String?): Pair<AccountsFile, String?> {
     findAccount(file, uid)?.let { return file to null }
@@ -257,26 +269,75 @@ fun missedWhileAway(items: List<Item>, calls: List<CallReminder>, since: Long, n
 object AccountStore {
     val state = MutableStateFlow(AccountsFile())
     private const val NAME = "accounts.json"
+    /** The owner note inside every account's folder: who this folder belongs to, kept apart from accounts.json. */
+    const val OWNER_NOTE = "account-owner.json"
 
     private fun file(context: Context) = File(context.applicationContext.filesDir, NAME)
+    private fun backup(context: Context) = File(context.applicationContext.filesDir, "$NAME.bak")
+
+    private fun folderDir(context: Context, folder: String): File {
+        val root = context.applicationContext.filesDir
+        val safe = safeFolder(folder)
+        return if (safe.isEmpty()) root else File(root, safe)
+    }
+
+    private fun parse(f: File): AccountsFile? =
+        if (!f.exists()) null else runCatching { gson.fromJson(f.readText(), AccountsFile::class.java) }.getOrNull()
 
     /**
-     * Reads accounts.json. A missing file is an installation from before the switcher (or a new one): the
-     * data on the phone stays where it is and is recorded as belonging to the linked ID or to nobody. A damaged
-     * file is kept aside and rebuilt the same way; folders of other IDs stay on the phone untouched.
+     * Reads accounts.json.
+     *  - First time (no file, no backup copy, no account folders, no owner note): the data on the phone stays where
+     *    it is and is recorded as belonging to the Google ID the login check linked it to, or to nobody.
+     *  - Lost or damaged later: the damaged file is kept aside; the list comes from the backup copy, else from the
+     *    owner notes in the folders. The login-check link is never taken as proof of who owns a folder — it follows
+     *    the active folder, so after a switch it names another ID than the owner of the files folder.
+     * Afterwards the link is made to match the owner of the active folder, whatever it said before.
      */
     fun load(context: Context) {
-        val f = file(context)
-        val parsed = if (!f.exists()) null else runCatching {
-            gson.fromJson(f.readText(), AccountsFile::class.java) ?: error("empty file")
-        }.onFailure {
-            Logger.e(context, "ACCOUNT", it, "accounts.json could not be read; kept aside, starting from the linked ID")
-            runCatching { f.copyTo(File(f.parentFile, "$NAME.broken-${System.currentTimeMillis()}"), overwrite = true) }
-        }.getOrNull()
-        if (parsed != null) { state.value = healAccounts(parsed); return }
-        val fresh = upgradeAccounts(LoginGate.linkedUid(context), LoginGate.linkedEmail(context))
-        state.value = fresh
-        save(context, fresh)
+        val app = context.applicationContext
+        val f = file(app)
+        val existed = f.exists()
+        val parsed = parse(f)
+        when {
+            parsed != null -> state.value = healAccounts(parsed)
+            existed || backup(app).exists() || File(app.filesDir, "accounts").exists() || File(app.filesDir, OWNER_NOTE).exists() -> {
+                if (existed) runCatching { f.copyTo(File(f.parentFile, "$NAME.broken-${System.currentTimeMillis()}"), overwrite = true) }
+                val fromBackup = parse(backup(app))?.let(::healAccounts)
+                val recovered = fromBackup ?: recoverAccounts(readOwners(app), LoginGate.linkedUid(app))
+                Logger.e(app, "ACCOUNT", null, "accounts.json was lost or damaged; rebuilt from " +
+                    (if (fromBackup != null) "its backup copy" else "the owner notes in ${recovered.accounts.size} folder(s)") +
+                    ", active: " + (activeAccount(recovered)?.email?.let(::shortEmail) ?: "no account"))
+                state.value = recovered
+                save(app, recovered)
+            }
+            else -> {
+                val fresh = upgradeAccounts(LoginGate.linkedUid(app), LoginGate.linkedEmail(app))
+                state.value = fresh
+                save(app, fresh)
+            }
+        }
+        matchLinkToActiveFolder(app)
+    }
+
+    /** The data on screen belongs to the owner of the active folder; the login-check link must say exactly that. */
+    private fun matchLinkToActiveFolder(context: Context) {
+        runCatching {
+            val a = activeAccount(state.value)
+            val owner = a?.uid?.takeIf { a.linked }
+            if (LoginGate.linkedUid(context) == owner) return
+            Logger.e(context, "ACCOUNT", null, "the login-check link did not match the owner of the active folder; corrected")
+            LoginGate.restoreLink(context, owner, a?.email)
+        }.onFailure { Logger.e(context, "ACCOUNT", it, "the login-check link could not be matched to the active folder") }
+    }
+
+    /** Every folder that carries an owner note: the files folder itself and each folder under accounts/. */
+    private fun readOwners(context: Context): List<SavedAccount> {
+        val root = context.filesDir
+        val dirs = listOf("" to root) + (File(root, "accounts").listFiles { d -> d.isDirectory }?.sortedBy { it.name }?.map { "accounts/${it.name}" to it } ?: emptyList())
+        return dirs.mapNotNull { (folder, dir) ->
+            runCatching { gson.fromJson(File(dir, OWNER_NOTE).readText(), SavedAccount::class.java) }.getOrNull()
+                ?.takeIf { !it.uid.isNullOrBlank() }?.copy(folder = folder)
+        }
     }
 
     /** Writes the file (temp file, then rename). False = nothing changed on disk and [state] is untouched. */
@@ -285,13 +346,30 @@ object AccountStore {
         val f = file(context)
         val tmp = File(f.parentFile, "$NAME.tmp")
         tmp.writeText(gson.toJson(next))
+        // The last good list is kept beside it, so a damaged file can be rebuilt without guessing.
+        if (parse(f) != null) runCatching { f.copyTo(backup(context), overwrite = true) }
         if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) error("rename failed") }
         state.value = next
+        writeOwnerNotes(context, next)
         true
     }.getOrElse { Logger.e(context, "ACCOUNT", it, "accounts.json could not be saved"); false }
 
+    private fun writeOwnerNotes(context: Context, file: AccountsFile) {
+        runCatching {
+            file.accounts.forEach { a ->
+                val dir = folderDir(context, a.folder).apply { mkdirs() }
+                File(dir, OWNER_NOTE).writeText(gson.toJson(a))
+            }
+            // A folder that belongs to no account carries no note.
+            file.localFolder?.let { local -> File(folderDir(context, local), OWNER_NOTE).takeIf { it.exists() }?.delete() }
+            if (file.accounts.none { it.folder.isEmpty() }) File(context.applicationContext.filesDir, OWNER_NOTE).takeIf { it.exists() }?.delete()
+        }.onFailure { Logger.e(context, "ACCOUNT", it, "the owner notes in the account folders could not be written") }
+    }
+
     internal fun resetForTest(context: Context) {
-        file(context).delete()
+        file(context).delete(); backup(context).delete()
+        File(context.applicationContext.filesDir, OWNER_NOTE).delete()
+        context.applicationContext.filesDir.listFiles { x -> x.name.startsWith("$NAME.broken-") }?.forEach { it.delete() }
         runCatching { File(context.applicationContext.filesDir, "accounts").deleteRecursively() }
         state.value = AccountsFile()
     }
@@ -396,12 +474,13 @@ object Accounts {
         when {
             match != null && match.uid == file.active -> refreshSession(app, idToken)
             match != null -> activate(app, match.uid, email, idToken, add = false)
-            file.active.isEmpty() -> refreshSession(app, idToken)      // first ID for this phone's own data: the login check decides
+            // The cap counts for every new ID, also while the phone shows "no account" (five saved, all signed out).
             !canAddAccount(file) -> {
                 Logger.e(app, "ACCOUNT", null, "a sixth Google ID was refused: ${accountCountLabel(file)} saved")
                 notice.value = "$MAX_ACCOUNTS of $MAX_ACCOUNTS Google IDs are saved on this phone. Remove one in Settings → Google Account to add another."
-                restoreGoogleSession(app)
+                if (active() != null) restoreGoogleSession(app) else runCatching { googleSignOut(app) }
             }
+            file.active.isEmpty() -> refreshSession(app, idToken)      // first ID for this phone's own data: the login check decides
             else -> activate(app, null, email, idToken, add = true)
         }
     }
@@ -451,34 +530,52 @@ object Accounts {
     private fun activate(context: Context, uid: String?, email: String, idToken: String, add: Boolean) {
         if (busy.value) return
         busy.value = true
-        val previous = state.value
+        val started = state.value
         pause(context)
         firebaseSignIn(context, idToken) { signedUid, signedEmail ->
+            // Until every step has ended [busy] stays true; a failure path ends it after Firebase is back where it was.
+            var settled = true
             try {
-                if (signedUid == null || (uid != null && signedUid != uid)) {
+                if (signedUid == null) {
                     Logger.e(context, "ACCOUNT", null, "switch stopped at sign-in (${shortEmail(email)}); staying on the current account")
                     resume(context)
                     restoreGoogleSession(context)
                     notice.value = "Could not switch: Google sign-in for $email failed. Nothing was changed."
                     return@firebaseSignIn
                 }
+                // The list as it is NOW: it may have changed while Google answered.
+                val previous = state.value
+                val problem: String? = when {
+                    uid != null && signedUid != uid -> "Google signed in a different ID than $email."
+                    previous.active != started.active -> "The active account changed meanwhile."
+                    !add && findAccount(previous, signedUid) == null -> "$email is no longer saved on this phone."
+                    else -> null
+                }
                 var next = previous
-                if (add) {
-                    val (added, problem) = withAccountAdded(previous, signedUid, signedEmail ?: email)
-                    if (problem != null) { resume(context); notice.value = problem; return@firebaseSignIn }
+                var refused = problem
+                if (refused == null && add) {
+                    val (added, capped) = withAccountAdded(previous, signedUid, signedEmail ?: email)
+                    refused = capped
                     next = added
                 }
                 val now = System.currentTimeMillis()
                 val pausedAt = findAccount(next, signedUid)?.pausedAt ?: 0L
-                next = withActive(next, signedUid, now)
                 val fresh = add && findAccount(previous, signedUid) == null
-                if (!swap(context, previous, next, seedSettings = if (fresh) SettingsStore.s.value else null)) {
-                    resume(context)
-                    notice.value = "Could not switch to $email. This phone is still on ${describe(previous)}."
+                val swapped = refused == null && swap(context, previous, withActive(next, signedUid, now), seedSettings = if (fresh) SettingsStore.s.value else null)
+                if (!swapped) {
+                    // Firebase is already the other ID while the data on screen is still the previous account's. Nothing may
+                    // start in that state: Firebase goes back to the previous account first (or is signed out), then sync resumes.
+                    Logger.e(context, "ACCOUNT", null, "switch to ${shortEmail(email)} stopped after sign-in: ${refused ?: "the swap failed"}; restoring the previous session")
+                    settled = false
+                    restoreFirebase(context, previous) {
+                        resume(context)
+                        notice.value = "Could not switch to $email. ${refused ?: "This phone is still on ${describe(previous)}."}"
+                        busy.value = false
+                    }
                     return@firebaseSignIn
                 }
                 SyncAuth.uid.value = signedUid
-                val target = findAccount(next, signedUid)
+                val target = activeAccount(state.value)
                 notice.value = "Now on " + (target?.let(::accountLabel) ?: email)
                 if (!fresh && target != null) {
                     val titles = missedWhileAway(ItemStore.items.value, CallStore.calls.value, pausedAt, now)
@@ -490,7 +587,29 @@ object Accounts {
             } catch (t: Throwable) {
                 Logger.e(context, "ACCOUNT", t, "switch failed unexpectedly")
                 notice.value = "The switch did not finish. Open Settings → Google Account to check which account is active."
-            } finally { busy.value = false }
+            } finally { if (settled) busy.value = false }
+        }
+    }
+
+    /**
+     * Puts the Firebase session back to the active account of [file] — after a switch that got as far as signing in
+     * but could not swap the folders. If Google will not give that account's session back silently, Firebase is signed
+     * out instead: a session of one ID over the data of another is never left standing.
+     */
+    private fun restoreFirebase(context: Context, file: AccountsFile, then: () -> Unit) {
+        fun signedOut() {
+            runCatching { firebaseSignOut(context) }
+            SyncAuth.uid.value = null
+            Logger.e(context, "ACCOUNT", null, "the previous session could not be restored; signed out of Firebase so no other ID's session stays")
+            then()
+        }
+        val back = activeAccount(file)
+        if (back == null || back.email.isBlank()) { signedOut(); return }
+        silentToken(context, back.email) { token ->
+            if (token == null) signedOut()
+            else firebaseSignIn(context, token) { uid, _ ->
+                if (uid == back.uid) { SyncAuth.uid.value = uid; then() } else signedOut()
+            }
         }
     }
 
@@ -547,6 +666,7 @@ object Accounts {
         val app = context.applicationContext
         val file = state.value
         val account = findAccount(file, uid) ?: return "That account is no longer saved on this phone."
+        if (busy.value) return "A switch is under way. Try again when it has finished."
         if (uid == file.active) return "Switch to another account first, then remove this one."
         return runCatching {
             val blob = readSlot(app, account)
@@ -563,6 +683,7 @@ object Accounts {
     }
 
     fun rename(context: Context, uid: String, name: String): String? {
+        if (busy.value) return "A switch is under way. Try again when it has finished."
         val (next, problem) = withAccountRenamed(state.value, uid, name)
         if (problem != null) return problem
         return if (AccountStore.save(context.applicationContext, next)) null else "The name could not be saved."

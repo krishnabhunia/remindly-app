@@ -336,7 +336,8 @@ fun AccountSettingsRows() {
                 if (isActive) Text("✓ Active", color = SettingsAccent, fontWeight = FontWeight.Bold)
                 else TextButton(onClick = { AccountUi.open() }, enabled = !busy) { Text("Switch", fontWeight = FontWeight.Bold) }
                 Box {
-                    TextButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "More for ${a.name}" }) { Text("⋮", fontWeight = FontWeight.Bold) }
+                    // No renaming or removing while a switch is under way: it works on the list the switch is changing.
+                    TextButton(onClick = { menu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "More for ${a.name}" }) { Text("⋮", fontWeight = FontWeight.Bold) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = a })
                         if (!isActive) DropdownMenuItem(text = { Text("Remove from this phone", color = OverdueRed) }, onClick = { menu = false; removing = a })

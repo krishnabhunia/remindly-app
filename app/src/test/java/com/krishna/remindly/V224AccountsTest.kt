@@ -216,6 +216,33 @@ class V224AccountsTest {
         assertEquals("Missed while away · Work", missedTitle("Work"))
     }
 
+    // ---------------------------------------------------------------- recovery never guesses who owns a folder
+
+    @Test fun recovery_takesOwnersFromTheFolders_andUsesTheLinkOnlyToPickTheActiveOne() {
+        // The link names the second ID (it was active). The files folder still belongs to the first.
+        val f = recoverAccounts(listOf(first, second), linkedUid = "uid-second")
+        assertEquals("uid-second", f.active)
+        assertEquals("accounts/uid-second", activeFolder(f))
+        assertEquals("", findAccount(f, "uid-first")!!.folder)
+        // Negative control: what the old code did — hand the files folder to the linked ID — is what must never come out.
+        assertNotEquals("", activeFolder(f))
+    }
+
+    @Test fun recovery_withALinkThatMatchesNoFolder_showsNoAccount() {
+        val f = recoverAccounts(listOf(first), linkedUid = "uid-second")
+        assertEquals("", f.active)
+        assertEquals("the first ID keeps the files folder; 'no account' gets its own", LOCAL_ACCOUNT_FOLDER, activeFolder(f))
+        val none = recoverAccounts(emptyList(), linkedUid = "uid-second")
+        assertEquals("", none.active)
+        assertTrue(none.accounts.isEmpty())
+        assertEquals("", activeFolder(none))
+    }
+
+    @Test fun recovery_neverMakesAnUnlinkedFolderActive() {
+        val f = recoverAccounts(listOf(first, second.copy(linked = false)), linkedUid = "uid-second")
+        assertEquals("", f.active)
+    }
+
     // ---------------------------------------------------------------- a damaged or hand-edited file
 
     @Test fun heal_dropsWhatCannotBeUsed_andNeverPointsOutsideTheApp() {

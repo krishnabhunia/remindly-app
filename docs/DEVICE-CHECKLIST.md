@@ -184,7 +184,7 @@ X10 ☐ ⚑ Notifications denied (from X2): set a 1-minute Alarm item. Record wh
 ## AS. ANDROID ACCOUNT SWITCHER (2.24.0, issue #36) — one phone, TWO Google IDs: "first" and "second"
 
 Automated: the rules, the switch order, alarms cancelled and armed again, the upload gate during a switch, the cap,
-sign out, remove, Missed while away, the catch-up after switching back (41 tests with negative controls). NOT automated: everything below — nobody has
+sign out, remove, Missed while away, the catch-up after switching back (52 tests with negative controls). NOT automated: everything below — nobody has
 used this on a real phone yet. Persistence: act → verify → close + reopen → verify → reboot → verify.
 
 UPGRADE
@@ -229,6 +229,9 @@ AS17 ☐ Aeroplane mode, then Switch. EXPECT: "Could not switch … Nothing was 
 AS18 ☐ Add Google ID, then press Back in Google's chooser. EXPECT: nothing changed; Settings → Google Account
       still shows the active ID.
 AS19 ☐ Forgot-PIN → Reset via Google still works on each account.
+AS21 ☐ ⚑ With the SECOND ID active: force-stop Remindly, use a file manager with access to the app's data only if
+      you have one (otherwise skip): empty files/accounts.json. Start Remindly. EXPECT: both IDs are listed again, the
+      second ID is active and shows ONLY its own data; nothing of the first ID appears under the second.
 AS20 ☐ Today widget and the home-screen widget show the active account's items after a switch.
 
 ## PF. WINDOWS PROFILES (2.23.0, issue #34) — one PC, TWO Google IDs: "first" and "second"

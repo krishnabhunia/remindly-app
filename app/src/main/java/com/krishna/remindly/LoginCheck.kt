@@ -494,7 +494,10 @@ object LoginGate {
                 val device = classifyDevice(deviceHasData(), linkedUid(app), uid)
                 val probed = if (needsCloudCheck(device)) probe(app, uid) else CloudProbe(CloudArea.UNKNOWN)
                 val cloud = probed.area
-                if (currentUid() != uid) return@launch          // the session changed while the check ran
+                // The session changed while the check ran (an account switch, a sign-out): this result belongs to
+                // nobody on screen. The ID that is signed in now may have been refused its own check because this
+                // one was still busy, so the gate is asked again once this one has ended.
+                if (currentUid() != uid) { recheck = currentUid() != null; return@launch }
                 val outcome = decideLogin(device, cloud)
                 val result = LoginCheckResult(
                     outcome, device, cloud, currentEmail(app), linkedEmail(app), countsText(snapshot()), probed.settingsDoc
@@ -508,8 +511,10 @@ object LoginGate {
             } catch (t: Throwable) {
                 Logger.e(app, "LOGIN", t, "login check failed; nothing was uploaded")
                 pending.value = LoginCheckResult(LoginOutcome.CHECK_FAILED, DeviceData.EMPTY, CloudArea.UNKNOWN, currentEmail(app), null, "")
-            } finally { busy.value = false }
-            if (recheck) recheckNow(app)
+            } finally {
+                busy.value = false
+                if (recheck) recheckNow(app)
+            }
         }
     }
 
