@@ -127,9 +127,10 @@ public sealed class AlertWindow : Window
         var wa = SystemParameters.WorkArea;
         UpdateLayout();
         double h = ActualHeight > 0 ? ActualHeight : 190;
-        // The column and the number of columns come from the profiles that are open right now; on a screen too narrow
-        // for that many columns they move closer together, so no two profiles ever share one spot.
-        var (column, columns) = ProfileHub.ShowsIdentity ? ProfileHub.AlertColumns() : (0, 1);
+        // The column is the profile's fixed place in the list of profiles (not among the open ones), so opening or
+        // closing another profile never moves a column onto a card that is showing. On a screen too narrow for that
+        // many columns they move closer together, so no two profiles ever share one spot.
+        var (column, columns) = ProfileHub.AlertColumns();
         Left = Profiles.AlertLeft(wa.Left, wa.Right, Width, column, columns);
         Top = Math.Max(wa.Top, wa.Bottom - (h + 4) * (slot + 1) - 8);
     }

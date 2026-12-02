@@ -14,7 +14,12 @@ public sealed class ReminderService
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly List<AlertWindow> _open = new();
 
-    public ReminderService() => _timer.Tick += (_, _) => Tick();
+    public ReminderService()
+    {
+        _timer.Tick += (_, _) => Tick();
+        // A profile was added or removed: every profile's fixed column may have moved, so cards on screen follow at once.
+        ProfileHub.Changed += Restack;
+    }
 
     public void Start()
     {
@@ -24,6 +29,7 @@ public sealed class ReminderService
 
     public void Stop()
     {
+        ProfileHub.Changed -= Restack;
         _timer.Stop();
         foreach (var w in _open.ToList()) { try { w.Close(); } catch { } }
     }

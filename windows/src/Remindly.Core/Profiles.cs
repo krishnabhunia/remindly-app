@@ -368,6 +368,25 @@ public static class Profiles
     }
 
     /// <summary>
+    /// A profile's column of reminder cards is its place in the list of profiles, not its place among the profiles
+    /// that happen to be open: opening or closing another profile must never move a column onto a card that is
+    /// already showing. Returns (this profile's column, the number of columns).
+    /// </summary>
+    public static (int Column, int Columns) AlertSlot(IReadOnlyList<Profile> list, string id)
+    {
+        if (!ShowsIdentity(list)) return (0, 1);
+        var index = -1;
+        for (var i = 0; i < list.Count; i++) if (list[i].Id == id) { index = i; break; }
+        return (Math.Max(0, index), list.Count);
+    }
+
+    /// <summary>
+    /// The one update lock for all profiles is held from the moment a version is chosen until nothing is being
+    /// downloaded and nothing waits to be installed. Changing a setting meanwhile must not let go of it.
+    /// </summary>
+    public static bool MayReleaseUpdateLock(bool downloading, bool waitingToInstall) => !downloading && !waitingToInstall;
+
+    /// <summary>
     /// A profile gives its Google ID up only when its saved sign-in is really gone. While a sign-in is under way the
     /// app is "not signed in" for a moment although the saved session is still there — that must not free the ID.
     /// </summary>
@@ -568,6 +587,32 @@ public static class ProfileStore
         for (var n = 2; Directory.Exists(to); n++) to = Path.Combine(root, Profiles.RemovedFolderName(id, now.AddSeconds(n)));
         Directory.Move(from, to);
         return to;
+    }
+
+    /// <summary>
+    /// Undoes <see cref="MoveToRemoved"/> when the removal could not be completed: the folder goes back to where the
+    /// profile expects it, so the profile that is still on the list still has its data.
+    /// </summary>
+    public static void MoveBack(string movedTo, string id)
+    {
+        if (!Profiles.IsValidId(id) || id == Profiles.DefaultId) throw new ArgumentException("not a removable profile", nameof(id));
+        var home = Profiles.FolderFor(AppPaths.BaseRoot, id);
+        if (!Directory.Exists(movedTo)) throw new DirectoryNotFoundException(movedTo);
+        if (Directory.Exists(home))
+        {
+            // Nothing can have been written there meanwhile except an empty folder made by a start attempt.
+            if (Directory.EnumerateFileSystemEntries(home).Any()) throw new IOException("The profile's folder was created again and is not empty.");
+            Directory.Delete(home);
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(home)!);
+        Directory.Move(movedTo, home);
+    }
+
+    /// <summary>"Signs it out": deletes the saved Google sign-in from a removed profile's folder.</summary>
+    public static void DeleteSavedSignIn(string removedFolder)
+    {
+        var secure = Path.Combine(removedFolder, "secure");
+        if (Directory.Exists(secure)) Directory.Delete(secure, true);
     }
 
     /// <summary>Deletes removed-profile folders older than 30 days. Returns how many went.</summary>
