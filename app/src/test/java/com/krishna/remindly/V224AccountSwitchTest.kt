@@ -279,6 +279,111 @@ class V224AccountSwitchTest {
         assertEquals("Asha", CallStore.get(42)!!.firstName)
     }
 
+    // ---------------------------------------------------------------- an animation does not cross the switch
+
+    /**
+     * Review round 4 (PR #37): "Undo" on a done card (and a tick with the delay off) animates for about 0.4 s and
+     * then writes the record it started with. A switch that finished inside that animation let the previous
+     * account's record be written into the new account's folder.
+     */
+    @Test fun anUndoStillAnimatingWhenTheAccountChanges_writesNothingIntoTheOtherAccount() {
+        val call = CallReminder(id = 42, number = "+91 98300 12345", name = "Asha", source = CallSource.MANUAL, done = true, doneAt = System.currentTimeMillis())
+        CallStore.upsert(call)
+        val rent = ItemStore.get(41)!!.copy(done = true, doneAt = System.currentTimeMillis())
+        ItemStore.upsert(rent)
+        val looper = shadowOf(android.os.Looper.getMainLooper())
+        CallEngine.startRevive(context, call)                  // "Undo" on a done call reminder…
+        Engine.startRevive(context, rent)                      // …and on a done task
+        looper.idle()
+        assertTrue("negative control: both cards are animating", Fx.reviving.value.containsAll(listOf(41L, 42L)))
+
+        addSecond()                                            // the phone goes to Work before the animations end
+        looper.idleFor(java.time.Duration.ofSeconds(5))
+
+        assertTrue("Work has no call reminder of Personal", CallStore.calls.value.isEmpty())
+        assertTrue("and no task of Personal", ItemStore.items.value.none { it.id == 41L })
+        val work = File(context.filesDir, "accounts/uid-second")
+        assertFalse(File(work, "calls.json").let { it.exists() && it.readText().contains("98300") })
+        assertFalse(File(work, "items.json").readText().contains("Pay rent"))
+        assertTrue("no card keeps animating on the next account", Fx.reviving.value.isEmpty() && Fx.justRevived.value.isEmpty())
+    }
+
+    @Test fun anUndo_withNoSwitchInBetween_isSaved() {
+        // Negative control: the animation itself still ends in the write.
+        val call = CallReminder(id = 42, number = "+91 98300 12345", name = "Asha", source = CallSource.MANUAL, done = true, doneAt = System.currentTimeMillis())
+        CallStore.upsert(call)
+        CallEngine.startRevive(context, call)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+        assertFalse(CallStore.get(42)!!.done)
+    }
+
+    // ---------------------------------------------------------------- start-up session recovery and a switch
+
+    /** The phone as a start-up finds it: both IDs saved, Personal active, Firebase signed in as some other ID. */
+    private fun startUpWithAnotherIdsSession() {
+        addSecond()
+        Accounts.switchTo(context, "uid-first")
+        SyncAuth.testUid = "uid-stranger"; SyncAuth.testEmail = "stranger@gmail.com"
+    }
+
+    /**
+     * Review round 4 (PR #37): start-up asks Google for the active account's session. If the user switched before
+     * Google answered, the answer signed Firebase back in as the earlier account under the new account's data.
+     */
+    @Test fun aStartUpSessionThatArrivesAfterASwitch_isLeftUnused() {
+        startUpWithAnotherIdsSession()
+        var late: ((String?) -> Unit)? = null
+        val working = Accounts.silentToken
+        Accounts.silentToken = { _, _, done -> late = done }           // Google takes its time…
+        Accounts.ensureSession(context)
+        assertNotNull("negative control: start-up did ask Google for Personal's session", late)
+        Accounts.silentToken = working
+
+        Accounts.switchTo(context, "uid-second")                       // …and the user switches to Work meanwhile
+        assertEquals("uid-second", SyncAuth.current())
+
+        late!!(token("first.id@gmail.com"))                            // now Google answers, for Personal
+        assertEquals("Work stays signed in", "uid-second", SyncAuth.current())
+        assertEquals("uid-second", Accounts.state.value.active)
+    }
+
+    @Test fun aStartUpSessionRefusalThatArrivesAfterASwitch_doesNotSignTheNewAccountOut() {
+        startUpWithAnotherIdsSession()
+        var late: ((String?) -> Unit)? = null
+        val working = Accounts.silentToken
+        Accounts.silentToken = { _, _, done -> late = done }
+        Accounts.ensureSession(context)
+        Accounts.silentToken = working
+        Accounts.switchTo(context, "uid-second")
+
+        late!!(null)                                                   // Google refuses Personal's silent sign-in, late
+        assertEquals("Work stays signed in", "uid-second", SyncAuth.current())
+    }
+
+    @Test fun aStartUpSignInThatFinishesAfterASwitch_putsTheActiveAccountsSessionBack() {
+        startUpWithAnotherIdsSession()
+        var lateSignIn: (() -> Unit)? = null
+        val working = Accounts.firebaseSignIn
+        Accounts.firebaseSignIn = { c, t, done ->
+            if (lateSignIn == null && t == token("first.id@gmail.com")) lateSignIn = { working(c, t, done) } else working(c, t, done)
+        }
+        Accounts.ensureSession(context)                                // the sign-in for Personal is on its way…
+        assertNotNull(lateSignIn)
+        Accounts.switchTo(context, "uid-second")                       // …the user switches to Work…
+        assertEquals("uid-second", SyncAuth.current())
+
+        lateSignIn!!()                                                 // …and only now Firebase finishes signing Personal in
+        assertEquals("Work's session is put back", "uid-second", SyncAuth.current())
+        assertEquals("uid-second", Accounts.state.value.active)
+    }
+
+    @Test fun aStartUpSession_withNoSwitchInBetween_isUsed() {
+        // Negative control for the three tests above.
+        startUpWithAnotherIdsSession()
+        Accounts.ensureSession(context)
+        assertEquals("uid-first", SyncAuth.current())
+    }
+
     // ---------------------------------------------------------------- the call log is the phone's, not an account's
 
     private fun phoneWithACallLog() {
@@ -550,6 +655,27 @@ class V224AccountSwitchTest {
         val copy = SetAside.files(context).single()
         assertTrue("the backup holds the removed account's task", copy.readText().contains("Send the weekly status note"))
         assertEquals("Personal is untouched", listOf("Pay rent"), titles())
+    }
+
+    /**
+     * Review round 4 (PR #37): a file that is on the phone but cannot be read was treated as empty, so the backup
+     * was written without it (or not at all) and the folder was deleted all the same.
+     */
+    @Test fun removingAnAccountWhoseDataCannotBeRead_removesNothing() {
+        addSecond()
+        ItemStore.upsert(task(77, "Send the weekly status note"))
+        CallStore.upsert(CallReminder(id = 78, number = "+91 98765 00001", name = "Ravi", source = CallSource.MANUAL))
+        Accounts.switchTo(context, "uid-first")
+        val folder = File(context.filesDir, "accounts/uid-second")
+        File(folder, "items.json").writeText("{{ this is not what Remindly wrote")
+
+        val problem = Accounts.remove(context, "uid-second")
+
+        assertTrue("the reason names the file", problem!!.contains("could not be read") && problem.contains("items.json"))
+        assertNotNull("Work is still saved on the phone", findAccount(Accounts.state.value, "uid-second"))
+        assertTrue("its folder is untouched", File(folder, "items.json").readText().startsWith("{{"))
+        assertTrue(File(folder, "calls.json").readText().contains("98765"))
+        assertTrue("and no partial backup was written", SetAside.files(context).isEmpty())
     }
 
     @Test fun theActiveAccount_cannotBeRemoved() {

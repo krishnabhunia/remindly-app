@@ -715,7 +715,8 @@ object Accounts {
     private fun dropIfNeverUsed(context: Context, account: SavedAccount) {
         if (account.linked || account.folder.isEmpty()) return
         runCatching {
-            if (blobHasData(readSlot(context, account))) return
+            val unreadable = ArrayList<String>()
+            if (blobHasData(readSlot(context, account, unreadable)) || unreadable.isNotEmpty()) return     // unreadable is not "nothing"
             val next = withAccountRemoved(state.value, account.uid)
             if (AccountStore.save(context, next)) dirOf(context, account.folder).deleteRecursively()
         }.onFailure { Logger.e(context, "ACCOUNT", it, "an unused account folder could not be cleaned up") }
@@ -733,7 +734,14 @@ object Accounts {
         if (busy.value) return "A switch is under way. Try again when it has finished."
         if (uid == file.active) return "Switch to another account first, then remove this one."
         return runCatching {
-            val blob = readSlot(app, account)
+            val unreadable = ArrayList<String>()
+            val blob = readSlot(app, account, unreadable)
+            // The backup must hold everything that is deleted. A file that is there but cannot be read would be
+            // missing from it without a word, so nothing is removed and nothing is deleted.
+            if (unreadable.isNotEmpty()) {
+                Logger.e(app, "ACCOUNT", null, "remove ${shortEmail(account.email)} stopped: ${unreadable.joinToString()} could not be read, so it cannot be backed up")
+                return "Some of ${account.name}'s data on this phone could not be read (${unreadable.joinToString()}), so it cannot be backed up. Nothing was removed."
+            }
             if (blobHasData(blob) && SetAside.write(app, blob) == null) {
                 Logger.e(app, "ACCOUNT", null, "remove ${shortEmail(account.email)} stopped: its data could not be set aside")
                 return "The data of ${account.name} could not be backed up, so nothing was removed."
@@ -771,6 +779,8 @@ object Accounts {
         runCatching {
             ItemStore.items.value.forEach { AlarmScheduler.cancelForItem(context, it.id); Engine.cancelPending(it.id) }
             CallStore.calls.value.forEach { AlarmScheduler.cancelForCall(context, it.id); CallEngine.cancelPending(it.id) }
+            // A tick or an undo that is still animating would write the record it holds after the folders changed.
+            Engine.accountBoundary(); CallEngine.endAnimationsAtAccountBoundary(); Fx.reset()
             Ack.dismiss()
             ShopStore.shops.value.forEach { AlarmScheduler.cancelShopArrive(context, it.id) }
             SettingsStore.s.value.shopLists.forEach { AlarmScheduler.cancelShoppingDay(context, it.id) }
@@ -911,12 +921,29 @@ object Accounts {
     }
 
     /** Reads a saved account's folder without touching what is on screen (for the backup before a removal). */
-    internal fun readSlot(context: Context, account: SavedAccount): SetAsideBlob {
+    /**
+     * [unreadable] receives the name of every file that IS there but could not be read or understood. A file that is
+     * not there is simply empty; a file that is there and unreadable is data this read does not contain.
+     */
+    internal fun readSlot(context: Context, account: SavedAccount, unreadable: MutableList<String>? = null): SetAsideBlob {
         val dir = dirOf(context, account.folder)
-        fun <T> list(name: String, cls: Class<Array<T>>): List<T> =
-            runCatching { gson.fromJson(File(dir, name).readText(), cls)?.toList() ?: emptyList() }.getOrDefault(emptyList())
-        val s = runCatching { gson.fromJson(File(dir, "settings.json").readText(), AppSettings::class.java) }.getOrNull()
-            ?.let { runCatching { healSettings(it) }.getOrNull() } ?: AppSettings()
+        fun <T> list(name: String, cls: Class<Array<T>>): List<T> {
+            val f = File(dir, name)
+            if (!f.exists()) return emptyList()
+            return runCatching { gson.fromJson(f.readText(), cls)?.toList() ?: emptyList() }.getOrElse {
+                unreadable?.add(name)
+                Logger.e(context, "ACCOUNT", it, "$name of ${shortEmail(account.email)} is on the phone but could not be read")
+                emptyList()
+            }
+        }
+        val settingsFile = File(dir, "settings.json")
+        val s = if (!settingsFile.exists()) AppSettings() else runCatching {
+            healSettings(gson.fromJson(settingsFile.readText(), AppSettings::class.java) ?: AppSettings())
+        }.getOrElse {
+            unreadable?.add("settings.json")
+            Logger.e(context, "ACCOUNT", it, "settings.json of ${shortEmail(account.email)} is on the phone but could not be read")
+            AppSettings()
+        }
         return SetAsideBlob(
             ownerEmail = account.email, createdAt = System.currentTimeMillis(),
             items = list("items.json", Array<Item>::class.java).map(::healItem),
@@ -958,9 +985,25 @@ object Accounts {
             firebaseUid != null && firebaseUid != a.uid -> {
                 Logger.e(app, "ACCOUNT", null, "Firebase is signed in as another ID than the active account ${shortEmail(a.email)}; asking Google for the active one")
                 runCatching { SyncRepo.stop() }
+                // Google can take seconds to answer, and the user can switch accounts meanwhile. An answer that
+                // arrives after a switch is for an account that is no longer the active one: it must neither sign
+                // that account in over the new one nor sign the new one out.
+                val startedIn = epoch
+                fun stillWanted() = epoch == startedIn && state.value.active == a.uid
                 silentToken(app, a.email) { token ->
+                    if (!stillWanted()) {
+                        Logger.e(app, "ACCOUNT", null, "the session asked for at start-up arrived after a switch; left unused")
+                        return@silentToken
+                    }
                     if (token == null) { firebaseSignOut(app); SyncAuth.uid.value = null }
                     else firebaseSignIn(app, token) { uid, _ ->
+                        if (!stillWanted()) {
+                            // The sign-in was already on its way when the account changed, so Firebase may now hold
+                            // the earlier account's session: put the active account's session back.
+                            Logger.e(app, "ACCOUNT", null, "a start-up sign-in finished after a switch; restoring the active account's session")
+                            if (!busy.value && !sessionMatchesActive(app)) ensureSession(app)
+                            return@firebaseSignIn
+                        }
                         if (uid == a.uid) {
                             SyncAuth.uid.value = uid
                             runCatching { SyncRepo.startIfEnabled(app) }

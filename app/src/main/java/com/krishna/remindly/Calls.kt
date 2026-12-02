@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -483,6 +484,13 @@ object CallEngine {
     fun cancelPending(id: Long) {
         jobs.remove(id)?.cancel()
         pendingDone.value = pendingDone.value - id
+    }
+
+    /** Account switcher (review fix): see Engine.accountBoundary — the same for call reminders. */
+    fun endAnimationsAtAccountBoundary() {
+        scope.coroutineContext[Job]?.cancelChildren()
+        jobs.clear()
+        pendingDone.value = emptyMap()
     }
 
     /** v1.15 item 18 (duration corrected v1.84): snooze for the CONFIGURED duration — cancels the
