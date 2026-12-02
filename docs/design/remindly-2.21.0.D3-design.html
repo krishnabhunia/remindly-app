@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remindly 2.21.0 · D3 · Windows profiles</title>
+<style>
+:root{
+  --ink:#14161B; --ink2:#444A57; --ink3:#5F6673; --line:#1A1A1A; --soft:#D9DCE3;
+  --page:#F4F5F8; --card:#FFFFFF;
+  --blue:#1A3E8C; --blue-t:#E6ECF8; --red:#C00000; --red-t:#FBEAEA;
+  --indigo:#4F46E5; --indigo-t:#ECEBFD; --green:#0B7A55; --green-t:#E3F4EC;
+  --amber:#8A5A00; --amber-t:#FFF4DC; --teal:#0F766E; --teal-t:#DDF3F0; --orange:#B4480A; --orange-t:#FFE9DA;
+  --and:#3F51B5; --and-t:#E8EAF6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 Calibri,Carlito,"Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;color:var(--blue);text-wrap:balance}
+h2{font-size:21px;margin:44px 0 6px;color:var(--blue);border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:16px;margin:22px 0 8px;color:var(--ink)}
+p{margin:6px 0 10px;max-width:96ch}
+.lede{color:var(--ink2);font-size:16px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.tag{font-size:13px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:#fff}
+.tag.red{background:var(--red-t);color:var(--red);font-weight:700}
+.tag.blue{background:var(--blue-t);color:var(--blue);font-weight:700}
+.key{color:var(--red);font-weight:700}
+code{font:13px/1.4 Consolas,"Cascadia Mono",monospace;background:#EDEFF3;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:#fff;margin:8px 0 14px}
+th,td{border:1px solid var(--line);padding:7px 9px;vertical-align:top;text-align:left;font-size:14px}
+th{background:var(--blue-t);color:var(--blue);font-weight:700}
+td.n,th.n{width:52px;text-align:center;white-space:nowrap}
+tr.alt td{background:#F1F2F5}
+td.ok{background:var(--green-t)} td.ask{background:var(--amber-t)} td.stop{background:var(--red-t)} td.same{background:var(--blue-t)}
+td .cs{display:block;font-weight:700;margin-bottom:2px}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.pill.g{background:var(--green-t);color:var(--green)} .pill.a{background:var(--amber-t);color:var(--amber)}
+.pill.r{background:var(--red-t);color:var(--red)} .pill.b{background:var(--blue-t);color:var(--blue)}
+.cap{font-size:13px;color:var(--ink3);margin:8px 0 0}
+.flag{border:1px solid var(--line);border-left:6px solid var(--red);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.flag > b:first-child{color:var(--red)}
+.flag ol{margin:6px 0 2px;padding-left:22px} .flag li{margin:3px 0}
+.note{border:1px solid var(--line);border-left:6px solid var(--blue);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.note > b:first-child{color:var(--blue)}
+.note ol{margin:6px 0 2px;padding-left:22px} .note li{margin:3px 0}
+
+/* desktop */
+.desk{background:linear-gradient(160deg,#CBD3E6,#DCE2EE);border:1px solid var(--line);border-radius:12px;padding:18px 18px 0;position:relative;overflow:hidden}
+.desk.flat{padding-bottom:18px}
+.wins{display:grid;grid-template-columns:repeat(auto-fit,minmax(470px,1fr));gap:16px}
+.win{background:#FBFBFC;border:1px solid #1A1A1A;border-radius:9px;overflow:hidden;box-shadow:0 10px 24px rgba(20,22,27,.22);display:flex;flex-direction:column;min-height:500px;position:relative}
+.win.short{min-height:0}
+.stripe{height:5px}
+.titlebar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#EEF0F3;border-bottom:1px solid var(--soft);font-size:13px}
+.titlebar .ico{width:16px;height:16px;border-radius:4px;flex:none}
+.titlebar .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titlebar .ctl{letter-spacing:10px;color:var(--ink3);font-size:13px}
+.body{display:flex;flex:1;min-height:0}
+.left{width:150px;border-right:1px solid var(--soft);padding:10px 8px;background:#EEF0F3;font-size:13px;flex:none;display:flex;flex-direction:column}
+.left .brand{font-weight:700;font-size:16px}
+.left .ver{font-size:12px;color:var(--ink3);margin-bottom:8px}
+.seg{display:flex;border:1px solid var(--soft);border-radius:8px;overflow:hidden;background:#fff;margin-bottom:8px;font-size:12px}
+.seg span{flex:1;text-align:center;padding:4px 2px}
+.left .it{padding:5px 8px;border-radius:6px;margin-bottom:2px;display:flex}
+.left .it b{margin-left:auto;font-weight:400;color:var(--ink3)}
+.left .on{font-weight:700}
+.left .bot{margin-top:auto}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--soft);background:#fff;flex-wrap:wrap}
+.topbar h4{margin:0;font-size:15px}
+.sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--soft);border-radius:999px;padding:3px 10px 3px 4px;font-size:13px;background:#fff;white-space:nowrap}
+.chip .av,.av{width:22px;height:22px;border-radius:50%;color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center;flex:none}
+.chip.sync{padding-left:10px}
+.dot{width:8px;height:8px;border-radius:50%;background:#15803D;display:inline-block}
+.dot.idle{background:#8C919B}
+.btn{display:inline-block;border:1px solid var(--line);border-radius:7px;padding:4px 10px;font-size:13px;background:#fff;white-space:nowrap}
+.btn.fill{color:#fff;border-color:transparent}
+.btn.off{color:#8C919B;border-color:#C7CBD3;background:#F1F2F5}
+.page{flex:1;padding:10px 12px;min-width:0}
+.row{display:flex;align-items:center;gap:8px;border:1px solid var(--soft);border-radius:8px;padding:6px 9px;margin-bottom:6px;background:#fff;font-size:13px}
+.row .bx{width:14px;height:14px;border:1.5px solid var(--ink3);border-radius:4px;flex:none}
+.row .due{margin-left:auto;font-size:12px;color:var(--ink3);white-space:nowrap}
+.menu{position:absolute;right:10px;top:84px;width:300px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 26px rgba(20,22,27,.28);padding:6px;font-size:13px;z-index:3}
+.menu .hd{font-size:12px;color:var(--ink3);padding:4px 8px}
+.mi{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px}
+.mi.cur{background:#F1F2F5}
+.mi .av{width:26px;height:26px}
+.mi .nm{flex:1;min-width:0}
+.mi .nm small{display:block;color:var(--ink3);font-size:12px;overflow-wrap:anywhere}
+.mi .act{font-size:12px;color:var(--blue);font-weight:700;white-space:nowrap}
+.sep{height:1px;background:var(--soft);margin:5px 0}
+.taskbar{margin:16px -18px 0;background:#1F2430;color:#E8EAEF;display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:12px;flex-wrap:wrap}
+.tb-app{display:flex;align-items:center;gap:6px;border-bottom:2px solid #9FB4FF;padding:2px 8px 4px}
+.tb-app i{width:14px;height:14px;border-radius:4px;display:inline-block}
+.tray{margin-left:auto;display:flex;align-items:center;gap:10px}
+.tray .ti{position:relative;width:18px;height:18px;border-radius:5px;background:#4F46E5}
+.tray .ti b{position:absolute;right:-4px;bottom:-4px;width:10px;height:10px;border-radius:50%;border:2px solid #1F2430}
+.tip{background:#FFFDE8;color:#14161B;border:1px solid #1A1A1A;border-radius:6px;padding:3px 8px;font-size:12px}
+
+.dlgrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:12px;align-items:start}
+.dlg{background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 20px rgba(20,22,27,.16);padding:14px 16px;font-size:14px}
+.dlg h4{margin:0 0 8px;font-size:15px}
+.dlg p{margin:0 0 8px}
+.case{display:inline-block;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 7px;margin-bottom:8px;background:var(--blue-t);color:var(--blue)}
+.case.ask{background:var(--amber-t);color:var(--amber)} .case.stop{background:var(--red-t);color:var(--red)} .case.ok{background:var(--green-t);color:var(--green)}
+.fld{border:1px solid var(--ink3);border-radius:7px;padding:5px 9px;margin:4px 0 10px;background:#fff}
+.lbl{font-size:12px;color:var(--ink3)}
+.sw{display:inline-block;width:22px;height:22px;border-radius:50%;margin-right:6px;border:2px solid #fff;outline:1px solid var(--soft)}
+.sw.sel{outline:2px solid var(--ink)}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}
+.opt{display:flex;gap:9px;border:1px solid var(--soft);border-radius:9px;padding:8px 10px;margin:6px 0;background:#fff}
+.opt.sel{border-color:var(--ink);background:#F6F7FA}
+.opt .rd{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink3);flex:none;margin-top:2px;position:relative}
+.opt.sel .rd{border-color:var(--blue)}
+.opt.sel .rd:after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--blue)}
+.opt b{display:block}
+.opt small{color:var(--ink3);font-size:12.5px;display:block}
+.tog{display:inline-block;width:34px;height:18px;border-radius:9px;background:#C7CBD3;position:relative;vertical-align:middle}
+.tog:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.tog.on{background:var(--blue)} .tog.on:after{left:18px}
+.setrow{display:flex;align-items:center;gap:10px;border:1px solid var(--soft);border-radius:9px;padding:7px 10px;margin-bottom:6px;background:#fff;font-size:13px;flex-wrap:wrap}
+.setrow .nm{flex:1;min-width:150px}
+.setrow .nm small{display:block;color:var(--ink3);font-size:12px;overflow-wrap:anywhere}
+.setrow .col{font-size:12px;color:var(--ink3);white-space:nowrap}
+
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:stretch;margin:10px 0}
+.node{border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:13.5px;background:#fff;overflow-wrap:anywhere}
+.node b{display:block;margin-bottom:2px;font-size:14px}
+.node.i{background:var(--indigo-t)} .node.t{background:var(--teal-t)} .node.a{background:var(--amber-t)} .node.g{background:var(--green-t)} .node.b{background:var(--blue-t)} .node.r{background:var(--red-t)}
+.lane{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;margin:10px 0}
+.lane > .lt{font-weight:700;font-size:14px;margin-bottom:6px}
+pre.tree{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:13px/1.55 Consolas,"Cascadia Mono",monospace;overflow-x:auto;margin:8px 0}
+pre.tree .new{color:var(--red);font-weight:700}
+pre.tree .c{color:var(--ink3)}
+
+/* phone: 320 x 660, every sheet keeps 165 px (25%) clear at the bottom */
+.phones{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.pcol{width:320px;flex:none}
+.pcol .pt{font-weight:700;font-size:14px;margin:0 0 6px}
+.pcol .pc{font-size:13px;color:var(--ink3);margin:6px 2px 0}
+.phone{width:320px;height:660px;border:2px solid #1A1A1A;border-radius:30px;background:#F6F6FA;position:relative;overflow:hidden}
+.ph-top{background:var(--and);color:#fff;padding:26px 14px 10px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}
+.ph-top .r{margin-left:auto;font-weight:400}
+.ph-list{padding:10px 12px;font-size:13px}
+.ph-nav{position:absolute;left:0;right:0;bottom:0;height:56px;background:#fff;border-top:1px solid var(--soft);display:flex;font-size:12px}
+.ph-nav span{flex:1;display:grid;place-items:center;color:var(--ink3)}
+.ph-nav .on{color:var(--and);font-weight:700}
+.scrim{position:absolute;inset:0;background:rgba(20,22,27,.42)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;border-top:1px solid #1A1A1A;display:flex;flex-direction:column}
+.sheet .in{padding:10px 14px 10px;font-size:13.5px}
+.sheet .in p{margin:0 0 6px}
+.sheet .grab{width:36px;height:4px;border-radius:2px;background:#B8BCC6;margin:0 auto 8px}
+.sheet h5{margin:0 0 6px;font-size:15px}
+.sheet .opt{padding:7px 9px;margin:5px 0}
+.sheet .opt.sel .rd{border-color:var(--and)} .sheet .opt.sel .rd:after{background:var(--and)}
+.brow{display:flex;gap:10px;margin-top:8px}
+.brow span{flex:1;height:44px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:14px;border:1.5px solid var(--and);color:var(--and);background:#fff}
+.brow span.f{background:var(--and);color:#fff}
+.brow span.d{border-color:#B8BCC6;color:#8C919B;background:#F1F2F5}
+.clear{height:165px;border-top:1px dashed #C00000;display:grid;place-items:center;color:#C00000;font-size:12px;font-weight:700;text-align:center;padding:0 12px;flex:none}
+.snack{position:absolute;left:12px;right:12px;bottom:68px;background:#2D2D3A;color:#fff;border-radius:10px;padding:10px 12px;font-size:13px}
+.snack b{color:#9FE8CF;float:right;margin-left:10px}
+.drawer{position:absolute;left:0;top:0;bottom:0;width:262px;background:#fff;border-right:1px solid #1A1A1A;padding:30px 12px 14px;font-size:14px}
+.drawer .ttl{font-size:20px;font-weight:700;margin:0 0 10px 8px}
+.drawer .lab{font-size:12px;font-weight:700;color:var(--ink3);margin:10px 0 4px 8px;letter-spacing:.04em}
+.drawer .dr{display:flex;align-items:center;gap:10px;padding:11px 10px;border-radius:12px}
+.drawer .dr.on{background:var(--and-t);color:#283593;font-weight:700}
+.drawer .dr .ck{margin-left:auto}
+.acct{display:flex;align-items:center;gap:10px;border:1px solid var(--soft);border-radius:12px;padding:9px 10px}
+.acct .av{width:34px;height:34px;font-size:14px}
+.acct .nm{flex:1;min-width:0}
+.acct .nm small{display:block;font-size:12px;color:var(--ink3);overflow-wrap:anywhere}
+.sect{background:#fff;border:1px solid var(--soft);border-radius:12px;margin:8px 10px;font-size:13px}
+.sect .sh{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:700}
+.sect .sh .ch{margin-left:auto;color:var(--ink3);font-weight:400}
+.sect .sb{padding:0 12px 10px}
+.sect .mi{padding:6px 2px}
+.notif{position:absolute;left:10px;right:10px;top:34px;background:#fff;border:1px solid #1A1A1A;border-radius:14px;padding:9px 12px;font-size:13px;box-shadow:0 8px 18px rgba(20,22,27,.25)}
+.notif small{display:block;color:var(--ink3);font-size:12px}
+.side{flex:1;min-width:300px;max-width:840px}
+@media (max-width:560px){ .wins{grid-template-columns:1fr} .left{width:112px} .menu{position:static;width:auto;margin:8px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Remindly for Windows — Profiles: one window per Google ID</h1>
+<p class="lede">Design D3. Replaces D1 with every accepted decision applied. Ships after the login check (D2). Based on release 2.21.0.</p>
+<div class="meta"><span class="tag blue">remindly-2.21.0.D3-design</span><span class="tag ">01-Dec-2026</span><span class="tag ">Decisions 1a to 5a, 7a, 11a applied</span><span class="tag red">Design only — nothing built, nothing queued</span></div>
+
+<h2>1. Decisions applied</h2>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Question</th><th>Accepted answer</th><th>Where it shows in this design</th></tr>
+<tr><td class="n">1</td><td>Approach</td><td>Profiles: each ID runs as its own copy of Remindly in its own window</td><td>Sections 2 and 5</td></tr>
+<tr class="alt"><td class="n">2</td><td>Maximum profiles</td><td>5</td><td>"3 of 5" in the menu; Add disabled at 5</td></tr>
+<tr><td class="n">3</td><td>Same Google ID in two profiles</td><td>Blocked</td><td>Dialog 3.3</td></tr>
+<tr class="alt"><td class="n">4</td><td>Start with Windows</td><td>Per profile, off for new profiles</td><td>Add profile dialog; Settings → Profiles</td></tr>
+<tr><td class="n">5</td><td>Tray</td><td>One icon per open profile, with a colour dot</td><td>Taskbar in section 2</td></tr>
+<tr class="alt"><td class="n">7</td><td>macOS</td><td>Folder stays reserved; profile logic goes into the shared core</td><td>Section 5, phase 1</td></tr>
+<tr><td class="n">11</td><td>A different ID signed in inside a profile</td><td>Offer "Open this ID in a new profile"</td><td>Dialog 3.4</td></tr>
+</table>
+</div>
+
+<h2>2. Two profiles open side by side</h2>
+<div class="desk">
+  <div class="wins">
+
+      <div class="win">
+        <div class="stripe" style="background:var(--indigo)"></div>
+        <div class="titlebar"><span class="ico" style="background:var(--indigo)"></span><span class="t">Remindly — Personal</span><span class="ctl">–□×</span></div>
+        <div class="body">
+          <div class="left">
+            <div class="brand">Remindly</div><div class="ver">vX.Y.Z · installed ⓘ</div>
+            <div class="seg"><span style="background:var(--indigo-t);color:#3B32B8;font-weight:700">Tasks</span><span>Shopping</span></div>
+            <div class="it">Today <b>2</b></div><div class="it on" style="background:var(--indigo-t);color:#3B32B8">Tasks <b>3</b></div><div class="it">Learn <b>0</b></div><div class="it">Calls <b>1</b></div><div class="it">Overview</div>
+            <div class="it bot">Settings</div>
+          </div>
+          <div class="main">
+            <div class="topbar"><span class="sp"></span>
+              <span class="chip sync">☁ <span class="dot"></span> Up to date</span>
+              <span class="chip"><span class="av" style="background:var(--indigo)">P</span> Personal ▾</span>
+            </div>
+            <div class="page"><h4 style="margin:0 0 8px;font-size:15px">Tasks · Home</h4><div class="row"><span class="bx"></span>Renew car insurance<span class="due">Fri 10:00</span></div><div class="row"><span class="bx"></span>Call the electrician<span class="due">Today 18:30</span></div><div class="row"><span class="bx"></span>Pay society maintenance<span class="due">05-Dec</span></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="win">
+        <div class="stripe" style="background:var(--teal)"></div>
+        <div class="titlebar"><span class="ico" style="background:var(--teal)"></span><span class="t">Remindly — Work</span><span class="ctl">–□×</span></div>
+        <div class="body">
+          <div class="left">
+            <div class="brand">Remindly</div><div class="ver">vX.Y.Z · installed ⓘ</div>
+            <div class="seg"><span style="background:var(--teal-t);color:var(--teal);font-weight:700">Tasks</span><span>Shopping</span></div>
+            <div class="it">Today <b>2</b></div><div class="it on" style="background:var(--teal-t);color:var(--teal)">Tasks <b>2</b></div><div class="it">Learn <b>0</b></div><div class="it">Calls <b>1</b></div><div class="it">Overview</div>
+            <div class="it bot">Settings</div>
+          </div>
+          <div class="main">
+            <div class="topbar"><span class="sp"></span><span class="btn fill" style="background:var(--teal)">Update to vX.Y.Z</span>
+              <span class="chip sync">☁ <span class="dot"></span> Up to date</span>
+              <span class="chip"><span class="av" style="background:var(--teal)">W</span> Work ▾</span>
+            </div>
+            <div class="page"><h4 style="margin:0 0 8px;font-size:15px">Tasks · Sprint</h4><div class="row"><span class="bx"></span>Send the weekly status note<span class="due">Mon 09:30</span></div><div class="row"><span class="bx"></span>Review the data pipeline PR<span class="due">Tue 11:00</span></div></div>
+          </div>
+        </div>
+        <div class="menu">
+          <div class="hd">Profiles on this PC · 3 of 5</div>
+          <div class="mi"><span class="av" style="background:var(--indigo)">P</span><span class="nm">Personal<small>first.id@gmail.com · open</small></span><span class="act">Bring to front</span></div>
+          <div class="mi cur"><span class="av" style="background:var(--teal)">W</span><span class="nm">Work<small>second.id@gmail.com · this window</small></span><span class="act">✓</span></div>
+          <div class="mi"><span class="av" style="background:var(--orange)">F</span><span class="nm">Family<small>not signed in · closed</small></span><span class="act">Open window</span></div>
+          <div class="sep"></div>
+          <div class="mi"><span class="nm">＋ Add profile…</span></div>
+          <div class="mi"><span class="nm">Manage profiles…<small>opens Settings → Profiles</small></span></div>
+        </div>
+      </div>
+  </div>
+  <div class="taskbar">
+    <span>⊞</span>
+    <span class="tb-app"><i style="background:#6D66F0"></i> Remindly — Personal</span>
+    <span class="tb-app"><i style="background:#2BA79C"></i> Remindly — Work</span>
+    <span class="tray">
+      <span class="tip">Remindly · Work — Next: Mon 09:30</span>
+      <span class="ti"><b style="background:#6D66F0"></b></span>
+      <span class="ti"><b style="background:#2BA79C"></b></span>
+      <span>00:35</span>
+    </span>
+  </div>
+</div>
+<p class="cap">Drawn in the Fluent design with its real left menu (brand, version, Tasks | Shopping, sections with counts). The other three designs get the same three additions: the profile chip beside the sync chip, the window title, and the colour stripe. <b>Update to vX.Y.Z</b> stays top right and appears only when an update is found. With a single profile and no others created, the title stays "Remindly" and the chip reads "Default".</p>
+
+<h2>3. Dialogs</h2>
+<div class="dlgrow">
+  <div class="dlg"><span class="case">3.1 · Add profile</span>
+    <h4>Add profile</h4>
+    <div class="lbl">Profile name</div><div class="fld">Work</div>
+    <div class="lbl">Colour</div>
+    <div style="margin:6px 0 10px"><span class="sw" style="background:var(--indigo)"></span><span class="sw sel" style="background:var(--teal)"></span><span class="sw" style="background:var(--orange)"></span><span class="sw" style="background:#9F1F17"></span><span class="sw" style="background:#6941C6"></span></div>
+    <div><span class="tog"></span> &nbsp;Start this profile with Windows</div>
+    <p class="cap">Opens an empty window. Sign in there; the browser lets you choose the other ID.</p>
+    <div class="acts"><span class="btn">Cancel</span><span class="btn fill" style="background:var(--blue)">Create and open</span></div>
+  </div>
+  <div class="dlg"><span class="case stop">3.2 · Limit reached</span>
+    <h4>5 of 5 profiles in use</h4>
+    <p>Remove a profile you no longer need to add another one.</p>
+    <div class="mi"><span class="nm" style="color:#8C919B">＋ Add profile… (disabled in the menu)</span></div>
+    <div class="acts"><span class="btn">Close</span><span class="btn fill" style="background:var(--blue)">Manage profiles</span></div>
+  </div>
+  <div class="dlg"><span class="case stop">3.3 · Same ID twice</span>
+    <h4>This Google ID is already in use</h4>
+    <p><b>second.id@gmail.com</b> is signed in to the <b>Work</b> profile on this PC.</p>
+    <p>Two profiles on one ID would ring every reminder twice, so this window is signed out again.</p>
+    <div class="acts"><span class="btn">Choose another ID</span><span class="btn fill" style="background:var(--blue)">Go to Work</span></div>
+  </div>
+  <div class="dlg"><span class="case ask">3.4 · A different ID inside a profile</span>
+    <h4>Personal belongs to first.id@gmail.com</h4>
+    <p>You signed in as <b>third.id@gmail.com</b>.</p>
+    <div class="opt sel"><span class="rd"></span><span><b>Open third.id in a new profile (recommended)</b><small>Personal stays exactly as it is.</small></span></div><div class="opt"><span class="rd"></span><span><b>Merge into third.id…</b><small>Asks once more. Cannot be undone after upload.</small></span></div>
+    <div class="acts"><span class="btn">Cancel sign-in</span><span class="btn fill" style="background:var(--blue)">Continue</span></div>
+  </div>
+  <div class="dlg"><span class="case">3.5 · Update with several profiles open</span>
+    <h4>Update to vX.Y.Z</h4>
+    <p><b>Personal</b> and <b>Work</b> will save, close, update and reopen. Profiles hidden in the tray come back hidden.</p>
+    <div class="acts"><span class="btn">Later</span><span class="btn fill" style="background:var(--teal)">Update now</span></div>
+  </div>
+  <div class="dlg" style="border-top:6px solid var(--teal)"><span class="case">3.6 · Reminder</span>
+    <h4>⏰ Send the weekly status note</h4>
+    <div><span class="chip"><span class="av" style="background:var(--teal)">W</span> Work · second.id@gmail.com</span></div>
+    <p style="margin-top:8px">Mon 09:30 · every reminder window, tray balloon and tooltip names its profile.</p>
+    <div class="acts"><span class="btn">Snooze</span><span class="btn fill" style="background:var(--teal)">Done</span></div>
+  </div>
+</div>
+
+<h2>4. Settings → Profiles (new section)</h2>
+<div class="desk flat">
+  <div class="win short" style="max-width:860px;margin:0 auto">
+    <div class="stripe" style="background:var(--indigo)"></div>
+    <div class="titlebar"><span class="ico" style="background:var(--indigo)"></span><span class="t">Remindly — Personal</span><span class="ctl">–□×</span></div>
+    <div class="page" style="padding:14px 16px">
+      <h4 style="margin:0 0 2px;font-size:15px">Profiles</h4>
+      <p class="cap" style="margin:0 0 10px">One window per Google ID on this PC. 3 of 5 in use.</p>
+      <div class="setrow"><span class="av" style="background:var(--indigo)">P</span><span class="nm">Personal<small>first.id@gmail.com · this window</small></span><span class="col">Start with Windows <span class="tog on"></span></span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn off">Remove</span></div>
+      <div class="setrow"><span class="av" style="background:var(--teal)">W</span><span class="nm">Work<small>second.id@gmail.com · open</small></span><span class="col">Start with Windows <span class="tog"></span></span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn">Remove</span></div>
+      <div class="setrow"><span class="av" style="background:var(--orange)">F</span><span class="nm">Family<small>not signed in · closed</small></span><span class="col">Start with Windows <span class="tog"></span></span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn">Remove</span></div>
+      <div class="acts" style="justify-content:flex-start"><span class="btn fill" style="background:var(--blue)">＋ Add profile…</span></div>
+      <p class="cap">The first profile cannot be removed. Removing another profile closes its window, signs it out and moves its folder to <code>profiles\_removed\</code>. The Google account and its cloud data are not touched.</p>
+    </div>
+  </div>
+</div>
+<p class="cap">Section check: Settings has Account &amp; Sync, Appearance, Updates, General, Sharing a list, Backup and your phone, Bin, About and Follows your phone. None manages profiles, so Profiles is a new section and not a duplicate. Account &amp; Sync keeps showing the ID of the current window only.</p>
+
+<h2>5. How it works and the build plan</h2>
+<div class="flow">
+  <div class="node b"><b>1 · Start</b>Shortcut, tray, profile menu or Start-with-Windows. Carries <code>--profile &lt;id&gt;</code>; none means the first profile.</div>
+  <div class="node a"><b>2 · Profile lock</b>One lock per profile. Taken already? Bring that window forward and stop.</div>
+  <div class="node i"><b>3 · Own folder</b>Data, backups, log and sign-in come from that profile's folder only.</div>
+  <div class="node t"><b>4 · Own sign-in</b>Browser sign-in, then the login check of design D2. An ID held by another open profile is refused.</div>
+  <div class="node g"><b>5 · Own cloud area</b><code>/users/{uid}</code> of that ID. No rules change.</div>
+</div>
+<pre class="tree">%LOCALAPPDATA%\Remindly\
+├─ remindly-data.json, backups\, secure\, remindly.log   <span class="c">← first profile, exactly where it is today (no migration)</span>
+├─ updates\                                              <span class="c">← shared download folder</span>
+├─ <span class="new">profiles.json</span>                                         <span class="c">← new: id, name, colour, start-with-Windows</span>
+└─ <span class="new">profiles\</span>
+   ├─ <span class="new">work\</span>      remindly-data.json, backups\, secure\session.bin, remindly.log
+   ├─ <span class="new">family\</span>    …
+   └─ <span class="new">_removed\</span>  <span class="c">← removed profiles wait here</span></pre>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Phase</th><th>What changes</th><th>Files touched</th><th>Proved by</th></tr>
+<tr><td class="n">1</td><td>Profile core</td><td>Profile list, id rules, cap of 5, folder resolver, "one ID per open profile". Pure logic, usable later by a Mac app</td><td>new <code>Remindly.Core/Profiles.cs</code>; <code>Storage.cs</code></td><td>Core unit tests, each with a negative control</td></tr>
+<tr class="alt"><td class="n">2</td><td>Start-up and locks</td><td><code>--profile</code> switch; lock, bring-forward and close signals per profile; one close-all signal</td><td><code>Program.cs</code>, <code>SingleInstance.cs</code>, <code>App.xaml.cs</code></td><td>Core tests; smoke test starting two profiles</td></tr>
+<tr><td class="n">3</td><td>Identity on screen</td><td>Chip and menu, window title, stripe, tray dot and tooltip, profile on every reminder</td><td><code>Views/Shells.cs</code>, <code>TrayService.cs</code>, <code>AlertWindow.cs</code>, new dialogs</td><td>Smoke screenshots in all four designs</td></tr>
+<tr class="alt"><td class="n">4</td><td>Settings → Profiles</td><td>The section in 4; rename, colour, start with Windows, remove</td><td><code>SettingsView.cs</code></td><td>Smoke test; section-uniqueness test</td></tr>
+<tr><td class="n">5</td><td>Sign-in guards</td><td>Dialogs 3.3 and 3.4</td><td><code>CloudAccount.cs</code>, <code>CloudSetupWindow.cs</code></td><td>Core tests; device check with real IDs</td></tr>
+<tr class="alt"><td class="n">6</td><td>Update and Setup</td><td>Shared <code>updates\</code>, one update lock, close all, reopen the same set; Setup detects any running profile</td><td><code>UpdateCoordinator.cs</code>, <code>UpdateService.cs</code>, <code>installer/*.iss</code></td><td>Core tests; device check, installed and portable</td></tr>
+<tr><td class="n">7</td><td>Start with Windows</td><td>The one existing Run entry starts every profile marked for it, hidden in the tray</td><td><code>InstallInfo.cs</code></td><td>Device check after a restart</td></tr>
+</table>
+</div>
+<div class="flag"><b>⚑ Behaviour changes to approve</b>
+<ol>
+<li>Starting Remindly for a different profile opens a new window. Starting the same profile again brings its window forward, as today.</li>
+<li>Window title becomes "Remindly — &lt;profile name&gt;" once a second profile exists.</li>
+<li>An update or Setup closes every open profile and reopens the same set.</li>
+<li>One tray icon per open profile.</li>
+<li>Global only, no per-tab setting: a profile applies to the whole window.</li>
+</ol></div>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Companion</th><th>What this item carries</th></tr>
+<tr><td class="n">1</td><td>Exception handling</td><td>A damaged <code>profiles.json</code> falls back to the first profile and keeps the damaged file; a profile folder that cannot be opened shows a message and does not start a blank profile over it</td></tr>
+<tr><td class="n">2</td><td>Logging</td><td><code>Log.Error</code> on every guard above; each profile writes its own log file, with the profile id on the start-up line</td></tr>
+<tr><td class="n">3</td><td>Tests</td><td>Core tests for the list, cap, locks and the one-ID rule. End-state test: "with Personal and Work open, a reminder due in Work shows once, labelled Work". Device checklist: two real sign-ins, tray, taskbar grouping, update with two profiles open, restart</td></tr>
+</table>
+</div>
+
+<h2>6. Open questions for this design</h2>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Question</th><th>(a) recommended</th><th>Other options</th></tr>
+<tr><td class="n">14</td><td>Name of the first profile</td><td>"Default" until you rename it</td><td>(b) named after the signed-in e-mail automatically</td></tr>
+<tr><td class="n">15</td><td>How long a removed profile's folder is kept</td><td>30 days, like the Bin</td><td>(b) until you delete it yourself · (c) deleted at once</td></tr>
+<tr><td class="n">16</td><td>Opening a profile directly</td><td>A "Create desktop shortcut" button per profile in Settings → Profiles</td><td>(b) no shortcuts; use the menu or tray only</td></tr>
+</table>
+</div>
+
+<h2>7. As built (differences from the drawings, found while building)</h2>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Point</th><th>What the build does</th><th>Why</th></tr>
+<tr><td class="n">1</td><td>Dialog 3.4 (a different ID inside a profile)</td><td>Three choices instead of two: "Open &lt;e-mail&gt; in a new profile" (pre-selected), "Keep separate here" (the 2.22 set-aside) and "Merge into &lt;e-mail&gt;…". At 5 of 5 the first is disabled and "Keep separate here" is pre-selected</td><td>The set-aside choice already shipped in 2.22 and is the only safe choice when no profile is free</td></tr>
+<tr><td class="n">2</td><td>Settings → General</td><td>"Start with Windows" moved to Settings → Profiles, one switch per profile; General keeps a line pointing there</td><td>The drawing puts the switch in each profile row; keeping it in General too would show one setting twice</td></tr>
+<tr><td class="n">3</td><td>Settings → Profiles, Remove</td><td>Greyed out for the first profile and for the window you are in. Remove a profile from another profile's window</td><td>A window cannot move its own folder away while it is running</td></tr>
+<tr><td class="n">4</td><td>Removed profile's folder</td><td>Moved to <code>profiles\_removed\&lt;id&gt;-&lt;date&gt;-&lt;time&gt;</code> without its <code>secure</code> folder</td><td>"Signs it out": the saved Google sign-in is not kept for 30 days</td></tr>
+<tr><td class="n">5</td><td>Damaged <code>profiles.json</code></td><td>Kept as <code>profiles.json.broken-&lt;time&gt;</code>; the profiles are listed again from their folders, named after the folder</td><td>Falling back to the first profile only would hide the other profiles although their data is intact</td></tr>
+<tr><td class="n">6</td><td>Dialog 3.5 (update with several profiles open)</td><td>Shown after the version is chosen in Version history, and only when two or more profiles are open</td><td>That is the one place an install starts; with one profile nothing new needs saying</td></tr>
+<tr><td class="n">7</td><td>Update, reopening the same set</td><td>Each profile that is asked to close writes a note (<code>reopen.json</code>); the first start after the update reads the notes once and starts those profiles. Notes older than 15 minutes are ignored</td><td>Setup closes the profiles from outside, so each profile has to say for itself whether it was hidden</td></tr>
+<tr><td class="n">8</td><td>Update, safety</td><td>One update at a time for all profiles (<code>update.lock</code>). Before a version change every other profile's data file is copied into its own backups folder</td><td>The program and the downloads folder are shared</td></tr>
+<tr><td class="n">9</td><td>Start with Windows</td><td>The Windows start-up entry reads <code>Remindly.exe --autostart</code>. An entry written by 2.22 or by Setup means "start the first profile"</td><td>One entry has to start several profiles</td></tr>
+<tr><td class="n">10</td><td>Reminder cards</td><td>Each open profile stacks its cards in its own column from the bottom-right corner</td><td>Two profiles are two programs; without this their cards would cover each other</td></tr>
+<tr><td class="n">11</td><td>Profile chip</td><td>Always shown, also with one profile ("Default"). In a window narrower than 1000 px it shows the colour dot and arrow only</td><td>It is the way to add the second profile; the sync chip and the update button must stay visible</td></tr>
+<tr><td class="n">12</td><td>One Google ID, one profile</td><td>Decided by which profile is signed in to the ID (recorded in <code>profiles.json</code>). A signed-out profile keeps its data on the PC and still shows its reminders</td><td>Sign-out has kept local data since 2.22. See open question 28</td></tr>
+<tr><td class="n">13</td><td>Window title</td><td>"Remindly 2.23.0 — Work": the version stays in the title as before</td><td>The title already carried the version</td></tr>
+<tr><td class="n">14</td><td>Update settings</td><td>Auto update, beta updates and a pinned version stay per profile; the program is shared</td><td>Unchanged storage; noted as a limit</td></tr>
+</table>
+</div>
+
+<div class="flag"><b>Google sign-in for every extra ID — checked, nothing to do</b><br>
+Google Auth Platform → Audience for project <code>remindly-5c1e6</code> reads: Publishing status <b>In production</b>, user type External (read in the browser on 01-Dec-2026; nothing was changed). No test-user step is needed for another Google ID.</div>
+
+</div>
+</body>
+</html>

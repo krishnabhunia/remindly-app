@@ -15,6 +15,14 @@ public sealed class StartOptions
     /// <summary>CI: open every screen, save screenshots into this folder, exit 0 on success.</summary>
     public string? SmokeTest { get; private set; }
     public string? DataDir { get; private set; }
+    /// <summary>Which profile this start is for (none = the first profile).</summary>
+    public string? Profile { get; private set; }
+    /// <summary>The Windows Run entry: start every profile marked "Start with Windows", hidden in the notification area.</summary>
+    public bool Autostart { get; private set; }
+    /// <summary>A new profile opened for a Google ID that is already signed in: go straight to the account check.</summary>
+    public bool CloudSetup { get; private set; }
+
+    public void SetTray(bool hidden) => Tray = hidden;
 
     public static StartOptions Parse(string[] args)
     {
@@ -28,6 +36,9 @@ public sealed class StartOptions
                 case "--updated": o.Updated = true; break;
                 case "--smoke-test": o.SmokeTest = i + 1 < args.Length ? args[++i] : Path.GetTempPath(); break;
                 case "--data-dir": if (i + 1 < args.Length) o.DataDir = args[++i]; break;
+                case "--profile": if (i + 1 < args.Length) o.Profile = args[++i]; break;
+                case "--autostart": o.Autostart = true; break;
+                case "--cloud-setup": o.CloudSetup = true; break;
             }
         }
         return o;
@@ -40,32 +51,58 @@ public static class Program
     public static int Main(string[] args)
     {
         var opts = StartOptions.Parse(args);
-        if (opts.DataDir != null) AppPaths.DataRoot = Path.GetFullPath(opts.DataDir);
+        if (opts.DataDir != null)
+        {
+            AppPaths.DataRoot = Path.GetFullPath(opts.DataDir);
+            ProfileHub.BaseOverride = AppPaths.BaseRoot;
+        }
 
+        // Setup (and the uninstaller) close every profile that is running, not only the first.
         if (opts.Exit)
-            return SingleInstance.RequestExit(TimeSpan.FromSeconds(20)) ? 0 : 1;
+            return SingleInstance.RequestExit(ProfileHub.KnownIds(), TimeSpan.FromSeconds(20)) ? 0 : 1;
+
+        var profileId = (opts.Profile ?? Profiles.DefaultId).Trim().ToLowerInvariant();
+        if (opts.SmokeTest != null) profileId = Profiles.DefaultId;
+        else
+        {
+            var routed = Route(opts, ref profileId);
+            if (routed is int code) return code;
+        }
+        AppPaths.SelectProfile(profileId);
 
         SingleInstance? instance = null;
         if (opts.SmokeTest == null)
         {
-            instance = SingleInstance.TryAcquire();
+            // A profile folder that cannot be opened is said so: never a blank profile started over it.
+            try { AppPaths.Ensure(); }
+            catch (Exception ex)
+            {
+                Log.Error($"The folder of profile {profileId} could not be opened: {AppPaths.DataRoot}", ex);
+                System.Windows.MessageBox.Show($"Remindly could not open the folder of this profile:\n{AppPaths.DataRoot}\n\n{ex.Message}\n\n" +
+                    "Nothing was changed. Check that the folder can be read and written, then start Remindly again.",
+                    "Remindly", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                return 5;
+            }
+
+            instance = SingleInstance.TryAcquire(profileId);
             // After an update the new copy can start while the old one is still saving and closing: wait for it.
             for (int i = 0; instance == null && opts.Updated && i < 100; i++)
             {
                 Thread.Sleep(200);
-                instance = SingleInstance.TryAcquire();
+                instance = SingleInstance.TryAcquire(profileId);
             }
             if (instance == null)
             {
-                // Already running (maybe hidden in the notification area): bring it forward instead.
-                SingleInstance.SignalActivate();
+                // This profile is already running (maybe hidden in the notification area): bring it forward instead.
+                ProfileHub.AllowForeground();
+                SingleInstance.SignalActivate(profileId);
                 return 0;
             }
         }
 
         try
         {
-            Log.Info($"Remindly {Core.Updates.UpdateService.CurrentDisplayVersion} starting ({(InstallInfo.IsInstalledMode() ? "installed" : "portable")}) {string.Join(' ', args)}");
+            Log.Info($"Remindly {Core.Updates.UpdateService.CurrentDisplayVersion} starting ({(InstallInfo.IsInstalledMode() ? "installed" : "portable")}) profile={profileId} {string.Join(' ', args)}");
             var app = new App(opts, instance);
             app.InitializeComponent();
             return app.Run();
@@ -82,5 +119,65 @@ public static class Program
         {
             instance?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Decides which profile this start becomes, and starts the others when this start stands for several
+    /// (Windows start-up, the first start after an update). Returns an exit code when this process has nothing left to do.
+    /// </summary>
+    private static int? Route(StartOptions opts, ref string profileId)
+    {
+        List<Profile> list;
+        try { list = ProfileStore.Load(); }
+        catch (Exception ex)
+        {
+            Log.Error("The profile list could not be read at start-up; starting the first profile", ex);
+            list = Profiles.Normalize(null);
+        }
+
+        if (!Profiles.IsValidId(profileId) || Profiles.Find(list, profileId) == null)
+        {
+            Log.Error($"Start refused: there is no profile \"{opts.Profile}\" on this PC");
+            System.Windows.MessageBox.Show($"Remindly has no profile \"{opts.Profile}\" on this PC. It may have been removed.\n\n" +
+                "Start Remindly and open the profile menu (top right) to see the profiles on this PC.",
+                "Remindly", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+            return 4;
+        }
+
+        if (opts.Autostart)
+        {
+            // Windows start-up: every marked profile, hidden in the notification area.
+            var ids = Profiles.AutostartIds(list);
+            foreach (var id in ids.Where(i => i != Profiles.DefaultId)) ProfileHub.Launch(id, tray: true);
+            if (!ids.Contains(Profiles.DefaultId)) return 0;
+            profileId = Profiles.DefaultId;
+            opts.SetTray(true);
+            return null;
+        }
+
+        if (opts.Updated && profileId == Profiles.DefaultId)
+        {
+            // First start after an update or Setup: wait until every old copy is gone, then reopen the same set of
+            // profiles — the ones hidden in the notification area come back hidden. With no notes (an update from a
+            // version without profiles) this start simply continues as the first profile.
+            var known = ProfileHub.KnownIds();
+            if (!SingleInstance.WaitUntilNoneRunning(known, TimeSpan.FromSeconds(20)))
+                Log.Warn("After the update an older Remindly is still running; continuing anyway");
+            var plan = ProfileStore.TakeReopen(list, Clock.NowMs());
+            if (plan.Count > 0)
+            {
+                var mine = plan.FirstOrDefault(p => p.Id == Profiles.DefaultId);
+                bool announced = mine != null;   // exactly one profile says "Remindly updated"
+                foreach (var other in plan.Where(p => p.Id != Profiles.DefaultId))
+                {
+                    ProfileHub.Launch(other.Id, tray: other.Hidden, updated: !announced);
+                    announced = true;
+                }
+                Log.Info("Reopened after the update: " + string.Join(", ", plan.Select(p => p.Id + (p.Hidden ? " (hidden)" : ""))));
+                if (mine == null) return 0;
+                opts.SetTray(mine.Hidden);
+            }
+        }
+        return null;
     }
 }

@@ -24,6 +24,8 @@ public sealed class UpdateCoordinator
     private bool _busy;
     private string? _pendingVersionPin;
     private bool _restoreAutoCheckOnFailure;
+    /// <summary>Held while this profile downloads and installs a version: one update at a time for all profiles.</summary>
+    private FileStream? _updateLock;
 
     public UpdateCheckResult? Last { get; private set; }
     public string Status { get; private set; } = "";
@@ -73,6 +75,7 @@ public sealed class UpdateCoordinator
     {
         _timer.Stop();
         _pendingTimer.Stop();
+        ReleaseUpdateLock();
     }
 
     public DateTime NextAutoCheck => Clock.ToLocal(UpdateLogic.NextCheckAt(AppState.Current.Settings.UpdateLastCheck, Clock.NowMs()));
@@ -96,12 +99,76 @@ public sealed class UpdateCoordinator
         if (string.Equals(release.DisplayVersion, UpdateService.CurrentDisplayVersion, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("This version is already installed.");
 
-        // Stop before changing binaries if the data file cannot be read or backed up.
-        CreateVersionBackup();
-        Last = new UpdateCheckResult(UpdateStatus.UpdateAvailable, UpdateService.CurrentVersion, release,
-            $"Selected Remindly {release.DisplayVersion} for installation.");
-        _pendingVersionPin = release.DisplayVersion;
-        await DownloadAndInstallAsync(background: false);
+        // Profiles share one program and one updates folder: only one profile may download and install at a time.
+        if (!TakeUpdateLock())
+            throw new InvalidOperationException("Another Remindly profile is already installing an update. Wait for it to finish.");
+        try
+        {
+            // Stop before changing binaries if the data file cannot be read or backed up.
+            CreateVersionBackup();
+            BackUpOtherProfiles();
+            Last = new UpdateCheckResult(UpdateStatus.UpdateAvailable, UpdateService.CurrentVersion, release,
+                $"Selected Remindly {release.DisplayVersion} for installation.");
+            _pendingVersionPin = release.DisplayVersion;
+            await DownloadAndInstallAsync(background: false);
+        }
+        finally
+        {
+            // Still here means nothing is being installed right now (failed, or waiting for a quiet moment in this profile).
+            if (_pendingFile == null) ReleaseUpdateLock();
+        }
+    }
+
+    private bool TakeUpdateLock()
+    {
+        if (_updateLock != null) return true;
+        try
+        {
+            Directory.CreateDirectory(AppPaths.BaseRoot);
+            _updateLock = new FileStream(Path.Combine(AppPaths.BaseRoot, "update.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            return true;
+        }
+        catch (IOException ex)
+        {
+            Log.Error("Update refused: another profile holds the update lock", ex);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            // The lock itself could not be made (folder not writable): the download would fail for the same reason, so say so.
+            Log.Error("The update lock could not be created", ex);
+            throw;
+        }
+    }
+
+    private void ReleaseUpdateLock()
+    {
+        try { _updateLock?.Dispose(); } catch { }
+        _updateLock = null;
+    }
+
+    /// <summary>
+    /// A version change replaces the program every profile runs, so every other profile's data file is copied into
+    /// its own backups folder first. This profile's own file was validated above; another profile's copy is best effort
+    /// (its window may be saving at this moment) and a failure is logged, not fatal.
+    /// </summary>
+    private static void BackUpOtherProfiles()
+    {
+        foreach (var p in ProfileHub.List.Where(p => p.Id != ProfileHub.Id))
+        {
+            try
+            {
+                var folder = Profiles.FolderFor(AppPaths.BaseRoot, p.Id);
+                var data = Path.Combine(folder, Path.GetFileName(AppPaths.DataFile));
+                if (!File.Exists(data)) continue;
+                var backups = Path.Combine(folder, Path.GetFileName(AppPaths.BackupDir));
+                Directory.CreateDirectory(backups);
+                var backup = Path.Combine(backups, $"before-version-change-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.json");
+                File.Copy(data, backup, overwrite: false);
+                Log.Info($"Saved pre-version-change data backup for profile {p.Id}: {backup}");
+            }
+            catch (Exception ex) { Log.Error($"The data of profile {p.Id} could not be backed up before the version change", ex); }
+        }
     }
 
     /// <summary>Save validated user data before any version change, including manual installed rollback.</summary>
@@ -210,6 +277,7 @@ public sealed class UpdateCoordinator
             Progress = -1;
             Log.Error("Update download/install failed", ex);
             _pendingVersionPin = null;
+            _pendingFile = null;
             SetStatus("Update failed: " + ex.Message);
             if (background) App.Tray?.Balloon("Remindly update failed", ex.Message, warning: true);
         }
@@ -229,6 +297,7 @@ public sealed class UpdateCoordinator
         Last = null;
         _pendingFile = null;
         _pendingTimer.Stop();
+        ReleaseUpdateLock();
         SetStatus("Update channel changed. Check now to refresh.");
     }
 
@@ -260,6 +329,9 @@ public sealed class UpdateCoordinator
                 var args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /REMINDLYUPDATE=1" + (hidden ? " /RELAUNCH=tray" : "");
                 attemptedStagePin = true;
                 StageSelectedVersionPin();
+                // Profiles: Setup closes every other open profile ("--exit"); each notes itself, this one notes itself here,
+                // and the first start after Setup reopens the same set.
+                App.Current.NoteForReopen();
                 using var installer = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(file)! });
                 if (installer is null) throw new InvalidOperationException("The selected installer did not start.");
                 Log.Info("Started Setup for the selected update: " + file);
@@ -286,14 +358,25 @@ public sealed class UpdateCoordinator
             replacedPortable = true;
             attemptedStagePin = true;
             StageSelectedVersionPin();
-            using var restarted = Process.Start(new ProcessStartInfo(exe, "--updated" + (hidden ? " --tray" : "")) { UseShellExecute = false, WorkingDirectory = InstallInfo.ExeDirectory });
+            // Profiles: the new copy waits until every old copy is gone, then reopens the profiles that noted themselves.
+            // It always starts as the first profile (no --profile), which is the one that reads the notes.
+            App.Current.NoteForReopen();
+            var restartArgs = Profiles.StartArguments(Profiles.DefaultId, tray: hidden, baseDirOverride: ProfileHub.BaseOverride, updated: true);
+            using var restarted = Process.Start(new ProcessStartInfo(exe, restartArgs) { UseShellExecute = false, WorkingDirectory = InstallInfo.ExeDirectory });
             if (restarted is null) throw new InvalidOperationException("The selected portable executable did not start.");
             Log.Info("Portable copy replaced; restarting " + exe);
+            // Only now that the new copy is running are the other open profiles asked to save and close.
+            foreach (var other in ProfileHub.OpenProfiles().Where(p => p.Id != ProfileHub.Id))
+            {
+                Log.Info($"Asking profile {other.Id} to close for the update");
+                SingleInstance.SignalExit(other.Id);
+            }
             App.Current.ExitApp("portable update applied");
         }
         catch (Exception ex)
         {
             _pendingVersionPin = null;
+            ReleaseUpdateLock();
             if (attemptedStagePin)
                 AppState.Current.UpdateSettingsQuiet(x => x with
                 {

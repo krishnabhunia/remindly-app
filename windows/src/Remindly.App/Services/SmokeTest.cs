@@ -51,6 +51,7 @@ public static class SmokeTest
                 Capture(main, prefix + "tab-" + ((string)tab.Header).ToLowerInvariant());
             }
             Check(Named(main, "Info") is System.Windows.Controls.Button, $"{design.Name}: Info button next to version");
+            Check(Named(main, "Profile Default") is System.Windows.Controls.Button, $"{design.Name}: profile chip beside the sync chip");
             Check(main.IsBetaBuild == (Named(main, "Beta build") != null), $"{design.Name}: Beta chip only on a test build");
             foreach (var (code, _) in InfoWindow.Tabs)
                 await ShowAndCapture(() => Check(main.OpenInfo(code).CurrentTab == code, $"{design.Name}: Info → {code} opens"), prefix + "info-" + code);
@@ -73,6 +74,8 @@ public static class SmokeTest
         }
         main.ChooseDesign(Designs.Fluent); await Idle();
         Check(main.Design == Designs.Fluent, "back to design A");
+
+        await ProfileChecks(main);
 
         main.Activate();
         var infoBefore = Application.Current.Windows.OfType<InfoWindow>().Count();
@@ -116,6 +119,60 @@ public static class SmokeTest
         Check(File.Exists(AppPaths.DataFile), "data saved");
 
         await TaskWorkspaceSmoke.Run(main, Check, Capture);
+    }
+
+    /// <summary>Design D3 — Windows profiles: chip, title, Settings → Profiles (once), the dialogs, the cap, the reminder card.</summary>
+    private static async Task ProfileChecks(MainWindow main)
+    {
+        var plainTitle = $"Remindly {Core.Updates.UpdateService.CurrentDisplayVersion}";
+        Check(ProfileHub.List.Count == 1 && ProfileHub.Me.Name == "Default", "profiles: one profile called Default to begin with");
+        Check(main.Title == plainTitle, "profiles: with one profile the window title is unchanged: " + main.Title);
+        Check(!ProfileHub.ShowsIdentity, "profiles: no profile identity (stripe, tray dot, card label) with one profile");
+        await ShowAndCapture(ProfileUi.OpenAdd, "profile-add");
+
+        var work = ProfileHub.Add("Work", null, startWithWindows: false);
+        await Idle();
+        Check(work.Ok && work.Profile is { Id: "work", StartWithWindows: false }, "profiles: Work added, not starting with Windows");
+        Check(main.Title == plainTitle + " — Default", "profiles: with two profiles the title names the profile: " + main.Title);
+        Check(!ProfileHub.Add("work", null, false).Ok, "profiles: a second profile called Work is refused");
+
+        main.OpenProfileSettings(); await Idle();
+        Check(CountId(main, "settings-profiles") == 1, "profiles: Settings has exactly one Profiles section");
+        Check(Named(main, "Remove Work") is System.Windows.Controls.Button { IsEnabled: true }, "profiles: Work can be removed from another profile");
+        Check(Named(main, "Remove Default") is System.Windows.Controls.Button { IsEnabled: false }, "profiles: the first profile cannot be removed");
+        Check(Named(main, "Start Work with Windows") is System.Windows.Controls.CheckBox { IsChecked: false }, "profiles: Start with Windows is per profile and off for a new one");
+        Capture(main, "settings-profiles");
+
+        Check(ProfileHub.Rename("default", "Personal").Ok, "profiles: the first profile can be renamed");
+        await Idle();
+        Check(main.Title == plainTitle + " — Personal" && Named(main, "Profile Personal") is System.Windows.Controls.Button, "profiles: chip and title follow a rename");
+        await ShowAndCapture(() => new RenameProfileWindow(ProfileHub.Me).Open(), "profile-rename");
+
+        var card = new AlertWindow(new DueAlert(AlertKind.ITEM, 1, AppState.Current.Now, "Gym", "Tasks · leg day", "smoke-profile", Ring: false), 0);
+        card.Show(); await Idle();
+        Check(Named(card, "Profile Personal") != null, "profiles: a reminder card names its profile once a second one exists");
+        Capture(card, "alert-card-profile"); card.Close();
+
+        foreach (var name in new[] { "Home", "Side", "Club" }) ProfileHub.Add(name, null, false);
+        await Idle();
+        Check(ProfileHub.List.Count == 5 && !Profiles.CanAdd(ProfileHub.List), "profiles: five profiles is the cap");
+        Check(!ProfileHub.Add("Sixth", null, false).Ok && ProfileHub.List.Count == 5, "profiles: a sixth profile is refused");
+        await ShowAndCapture(ProfileUi.OpenLimit, "profile-limit");
+        await ShowAndCapture(() => new PromptWindow("Update Remindly", "Update with several profiles open",
+            "Personal and Work will save, close, update and reopen. Profiles hidden in the tray come back hidden.", "Update now", "Later").Ask(), "profile-update-all");
+
+        Check(ProfileHub.Remove("default") != null, "profiles: removing the first profile is refused");
+        foreach (var id in new[] { "club", "side", "home", "work" }) Check(ProfileHub.Remove(id) == null, $"profiles: {id} removed");
+        Check(ProfileHub.Rename("default", "Default").Ok, "profiles: name put back");
+        await Idle();
+        Check(ProfileHub.List.Count == 1 && main.Title == plainTitle, "profiles: back to one profile, title unchanged again");
+    }
+
+    private static int CountId(DependencyObject root, string id)
+    {
+        int n = System.Windows.Automation.AutomationProperties.GetAutomationId(root) == id ? 1 : 0;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) n += CountId(VisualTreeHelper.GetChild(root, i), id);
+        return n;
     }
 
     private static void Seed(AppState state)

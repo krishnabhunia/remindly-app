@@ -74,6 +74,7 @@ build\package.ps1          # tests → portable exe → smoke test → installer
 | 1 | `dotnet test tests/Remindly.Core.Tests` | unit tests (also run on Linux / macOS) |
 | 2 | `dotnet publish src/Remindly.App/Remindly.App.csproj -c Release -o out/portable` | the single-file `Remindly.exe` |
 | 3 | `out\portable\Remindly.exe --smoke-test out\smoke --data-dir out\smoke-data` | opens every screen and dialog, saves screenshots, exit 0 = OK |
+| 4 | `out\portable\Remindly.exe --profile work --data-dir out\try-data` | starts the profile `work` (it must be listed in `out\try-data\profiles.json`); no `--profile` = the first profile |
 
 ## Releasing (continuous delivery)
 

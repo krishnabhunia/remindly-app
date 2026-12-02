@@ -21,6 +21,9 @@
         <!-- The current design's shell: menu, mode switch, version, the top-right update button and the page. -->
         <ContentControl x:Name="ShellHost" Focusable="False" />
 
+        <!-- Profiles (design D3): once a second profile exists, a thin stripe in this profile's colour runs along the top. -->
+        <Border x:Name="ProfileStripe" Height="3" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False" />
+
         <!-- Snackbar: "Moved to Done" + Undo -->
         <Border x:Name="SnackBar" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24"
                 Background="#2D2D3A" CornerRadius="10" Padding="16,10">

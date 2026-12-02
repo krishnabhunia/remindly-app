@@ -72,10 +72,55 @@ public static class InstallInfo
         try
         {
             using var k = Registry.CurrentUser.CreateSubKey(RunKey, true);
-            if (on) k.SetValue(RunValue, $"\"{ExePath}\" --tray");
+            // One entry for every profile: --autostart starts each profile marked "Start with Windows", hidden in the tray.
+            if (on) k.SetValue(RunValue, $"\"{ExePath}\" --autostart");
             else if (k.GetValue(RunValue) != null) k.DeleteValue(RunValue, false);
         }
         catch (Exception ex) { Log.Warn("Start-with-Windows change failed: " + ex.Message); }
+    }
+
+    // ---- desktop shortcut per profile ----
+
+    private static string ShortcutPath(string profileName)
+    {
+        var safe = new string(profileName.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c).ToArray()).Trim();
+        if (safe.Length == 0) safe = "profile";
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"Remindly - {safe}.lnk");
+    }
+
+    /// <summary>Puts "Remindly - &lt;name&gt;" on the desktop; it starts that profile. Returns the file. Throws when Windows refuses.</summary>
+    public static string CreateProfileShortcut(Profile profile)
+    {
+        var path = ShortcutPath(profile.Name);
+        var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("Windows Script Host is not available on this PC.");
+        object? shell = null, link = null;
+        try
+        {
+            shell = Activator.CreateInstance(shellType) ?? throw new InvalidOperationException("Windows Script Host did not start.");
+            link = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { path })
+                ?? throw new InvalidOperationException("The shortcut could not be created.");
+            var t = link.GetType();
+            void Set(string name, object value) => t.InvokeMember(name, System.Reflection.BindingFlags.SetProperty, null, link, new[] { value });
+            Set("TargetPath", ExePath);
+            Set("Arguments", Profiles.StartArguments(profile.Id));
+            Set("WorkingDirectory", ExeDirectory);
+            Set("IconLocation", ExePath + ",0");
+            Set("Description", $"Remindly — {profile.Name}");
+            t.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, link, null);
+            return path;
+        }
+        finally
+        {
+            try { if (link != null) System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link); } catch { }
+            try { if (shell != null) System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); } catch { }
+        }
+    }
+
+    /// <summary>A removed profile's shortcut would only say "no such profile": take it off the desktop if it is there.</summary>
+    public static void DeleteProfileShortcut(string profileName)
+    {
+        try { var path = ShortcutPath(profileName); if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) { Log.Warn("Could not delete the desktop shortcut of a removed profile: " + ex.Message); }
     }
 
     public static void OpenUrl(string url)

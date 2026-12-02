@@ -4,6 +4,41 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
+## 2.23.0 — Profiles: one window per Google ID (02-Dec-2026)
+
+### New
+- **Profiles.** Open up to five Remindly windows on this PC, each signed in to a different Google ID. Every profile
+  has its own data, its own sign-in, its own backups and its own icon in the notification area.
+- **Profile chip** beside the sync state (top right, in all four designs). It opens the profile menu: every profile
+  on this PC, whether it is open, **＋ Add profile…** and **Manage profiles…**.
+- **Add profile** asks for a name and a colour, then opens an empty window. Sign in there; the browser lets you
+  choose the other Google ID. A new profile does not start with Windows unless you tick it.
+- **Settings → Profiles:** Start with Windows, Rename, Colour, Create desktop shortcut and Remove, per profile.
+- **One Google ID, one profile.** Signing in to an ID that another profile already holds is refused, because two
+  profiles on one ID would ring every reminder twice. The dialog offers **Choose another ID** or **Go to** that profile.
+- **A different Google ID inside a profile** can now **open in a new profile** (pre-selected), so the profile you
+  are in stays exactly as it is. "Keep separate here" and "Merge" are still offered.
+- **Reminder cards, balloons and the tray tooltip name their profile** once a second profile exists, and each tray
+  icon carries its profile's colour dot.
+
+### Changed
+- Starting Remindly for a different profile opens a new window. Starting the same profile again brings its window forward.
+- Once a second profile exists the window title reads "Remindly 2.23.0 — <profile name>" and a thin colour stripe runs
+  along the top. With one profile the title and the tray look as before.
+- An update or Setup closes every open profile, updates, and reopens the same set. Profiles that were hidden in the
+  notification area come back hidden. With several profiles open, the update asks first.
+- **Start with Windows** moved from Settings → General to Settings → Profiles, one switch per profile. The one Windows
+  start-up entry starts every profile that has it on.
+- Removing a profile closes its window, signs it out and moves its folder to `profiles\_removed\`, where it is kept for
+  30 days. The Google account and its cloud data are not touched. The first profile cannot be removed.
+
+### Good to know
+- Your existing data is the first profile, called "Default" until you rename it. It stays in the same folder; nothing moves.
+- Other profiles live in `%LOCALAPPDATA%\Remindly\profiles\<name>\`. Downloads for updates are shared.
+- Update settings (Auto update, beta updates, a pinned version) are kept per profile, but the program itself is shared:
+  an update installed from any profile updates all of them.
+- A profile that is signed out keeps its data on this PC and still shows its reminders.
+
 ## 2.22.0 — Login check: a new or an existing account (01-Dec-2026)
 
 ### New

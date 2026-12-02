@@ -32,6 +32,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        ProfileHub.Refresh();
         AppState.Load();
         Clock.TimePattern = () => AppState.Current.Phone.TimePattern(Clock.WindowsIs24Hour);
         if (!IsSmokeTest) Cloud = new CloudAccount();
@@ -56,14 +57,26 @@ public partial class App : Application
 
         _instance?.Listen(
             onActivate: () => Dispatcher.BeginInvoke(() => ShowMain()),
-            onExit: () => Dispatcher.BeginInvoke(() => ExitApp("asked to exit (Setup / --exit)")));
+            onExit: () => Dispatcher.BeginInvoke(() =>
+            {
+                // Setup or an update in another profile is closing every window: note that this profile was open
+                // (and whether it was hidden), so the same set comes back afterwards.
+                NoteForReopen();
+                ExitApp("asked to exit (Setup / --exit / another profile)");
+            }));
 
-        // The registry Run entry is the truth for "Start with Windows" (Setup's task writes it too);
-        // an existing entry is rewritten so it follows a portable exe that was moved.
-        bool autostart = InstallInfo.StartsWithWindows();
-        if (autostart) InstallInfo.SetStartWithWindows(true);
+        // The registry Run entry is the truth for "Start with Windows" (Setup's task writes it too); it starts every
+        // profile marked for it. An existing entry is rewritten so it follows a portable exe that was moved.
+        ProfileHub.SyncStartWithWindows();
+        bool autostart = ProfileHub.Me.StartWithWindows;
         if (autostart != AppState.Current.Settings.StartWithWindows)
             AppState.Current.UpdateSettingsQuiet(s => s with { StartWithWindows = autostart });
+
+        // The profile list knows which Google ID each profile holds, so the same ID is refused in a second profile.
+        SyncProfileAccount();
+        if (Cloud != null) Cloud.Changed += () => { if (!Cloud.SignedIn) ProfileHub.ReleaseAccount(); };
+        ProfileHub.StartWatching();
+        _ = Task.Run(() => ProfileStore.PurgeRemoved(DateTime.Now));
 
         if (!_opts.Tray) ShowMain();
         if (_opts.Updated)
@@ -74,6 +87,34 @@ public partial class App : Application
 
         Reminders!.Start();
         Updates!.Start();
+        if (_opts.CloudSetup) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Main.OpenAccountSetup(checkNow: true));
+    }
+
+    /// <summary>Writes "this profile was open" for the start that follows an update or Setup.</summary>
+    public void NoteForReopen()
+    {
+        try { ProfileStore.NoteReopen(ProfileHub.Id, hidden: MainWindow is not { IsVisible: true }, Clock.NowMs()); }
+        catch (Exception ex) { Log.Error("This profile could not be noted for reopening after the update", ex); }
+    }
+
+    /// <summary>
+    /// Start-up: a profile that is signed in is recorded as holding its Google ID (an installation from before
+    /// profiles existed is recorded here for the first time); one that is signed out holds none.
+    /// </summary>
+    private static void SyncProfileAccount()
+    {
+        try
+        {
+            var cloud = Cloud;
+            if (cloud?.SignedIn == true)
+            {
+                var owner = ProfileHub.ClaimAccount(cloud.Auth?.Uid, cloud.Email);
+                if (owner != null)
+                    Log.Error($"Profile {ProfileHub.Id} and profile {owner.Id} are both signed in to the same Google ID; reminders may show twice until one signs out");
+            }
+            else ProfileHub.ReleaseAccount();
+        }
+        catch (Exception ex) { Log.Error("The profile's Google ID could not be recorded", ex); }
     }
 
     public void ShowMain()
@@ -96,6 +137,7 @@ public partial class App : Application
         try { AppState.Current?.Save(); } catch { }
         try { Reminders?.Stop(); } catch { }
         try { Updates?.Stop(); } catch { }
+        try { ProfileHub.StopWatching(); } catch { }
         try { Cloud?.Dispose(); } catch { }
         try { Tray?.Dispose(); } catch { }
         foreach (Window w in Windows) { try { w.Close(); } catch { } }

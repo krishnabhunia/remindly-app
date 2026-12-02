@@ -17,6 +17,7 @@ public sealed class SettingsView : ScrollViewer, IPage
     private readonly ProgressBar _updateProgress = new() { Height = 6, Maximum = 100, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
     private readonly Button _installBtn;
     private readonly Button _checkBtn;
+    private Border? _profilesCard;
 
     public SettingsView()
     {
@@ -38,11 +39,13 @@ public sealed class SettingsView : ScrollViewer, IPage
         {
             if (App.Updates != null) App.Updates.Changed += OnUpdatesChanged;
             if (App.Cloud != null) App.Cloud.Changed += OnCloudChanged;
+            ProfileHub.Changed += OnProfilesChanged;
         };
         Unloaded += (_, _) =>
         {
             if (App.Updates != null) App.Updates.Changed -= OnUpdatesChanged;
             if (App.Cloud != null) App.Cloud.Changed -= OnCloudChanged;
+            ProfileHub.Changed -= OnProfilesChanged;
         };
     }
 
@@ -107,6 +110,10 @@ public sealed class SettingsView : ScrollViewer, IPage
         }
         _root.Children.Add(Card(sync));
 
+        // ── Profiles (approved design D3): one window per Google ID on this PC ──
+        _profilesCard = Card(ProfilesSection());
+        _root.Children.Add(_profilesCard);
+
         // ── Appearance (Windows; macOS when its app exists — never on Android) ──
         var look = Section("Appearance", "Pick how Remindly looks on this PC. Only this PC changes: your phone keeps its own look and your data stays the same.");
         var designs = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
@@ -139,13 +146,9 @@ public sealed class SettingsView : ScrollViewer, IPage
 
         // ── General ──
         var gen = Section("General", null);
-        gen.Children.Add(Ui.Setting("Start with Windows", s.StartWithWindows, on =>
-        {
-            InstallInfo.SetStartWithWindows(on);
-            state.UpdateSettingsQuiet(x => x with { StartWithWindows = on });
-        }, "Starts hidden in the notification area so reminders fire even before you open Remindly."));
         gen.Children.Add(Ui.Setting("Keep running in the notification area when the window is closed", s.CloseToTray,
             on => state.UpdateSettingsQuiet(x => x with { CloseToTray = on }), "Off: closing the window exits Remindly and no reminders fire until you start it again."));
+        gen.Children.Add(Ui.Sub("Start with Windows is set for each profile — see Profiles above."));
         gen.Children.Add(Ui.Sub("Snooze length and the time date-only items ring now come from your phone — see Follows your phone below."));
         _root.Children.Add(Card(gen));
 
@@ -227,12 +230,141 @@ public sealed class SettingsView : ScrollViewer, IPage
 
     private void OnCloudChanged() => Dispatcher.BeginInvoke(Refresh);
 
-    public void OpenCloudWizard()
+    private void OnProfilesChanged() => Dispatcher.BeginInvoke(Refresh);
+
+    public void OpenCloudWizard() => OpenCloudWizard(false);
+
+    public void OpenCloudWizard(bool checkNow)
     {
         var cloud = App.Cloud;
         if (cloud == null) { Ui.Info("Google sign-in is not available in smoke-test mode."); return; }
-        var window = new CloudSetupWindow(cloud) { Owner = App.Current.Main };
+        var window = new CloudSetupWindow(cloud, checkNow) { Owner = App.Current.Main };
         window.ShowDialog();
+        Refresh();
+    }
+
+    /// <summary>"Manage profiles…" from the profile menu: bring the Profiles section into view.</summary>
+    public void ShowProfiles()
+    {
+        Refresh();
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => _profilesCard?.BringIntoView());
+    }
+
+    /// <summary>
+    /// Settings → Profiles: every profile on this PC with Start with Windows, Rename, Colour, Create desktop shortcut and
+    /// Remove. Account &amp; Sync above keeps showing this window's Google ID only.
+    /// </summary>
+    private StackPanel ProfilesSection()
+    {
+        var list = ProfileHub.List;
+        var sec = Section("Profiles", $"One window per Google ID on this PC. {Profiles.CountLabel(list)} in use.");
+        WorkspaceUi.Identify(sec, "settings-profiles", "Profiles");
+        foreach (var p in list)
+        {
+            var profile = p;
+            bool mine = profile.Id == ProfileHub.Id;
+            bool first = profile.Id == Profiles.DefaultId;
+            bool open = ProfileHub.IsOpen(profile.Id);
+            var title = Ui.Row(Ui.Text(profile.Name, 14.5, FontWeights.SemiBold, wrap: false));
+            if (mine) title.Children.Add(new Border { Margin = new Thickness(8, 0, 0, 0), Child = Ui.Pill("This window", Ui.Res("AccentInkBrush"), Ui.Res("AccentSoftBrush"), 11.5, FontWeights.Bold) });
+            var account = string.IsNullOrEmpty(profile.Email) ? "Not signed in" : profile.Email;
+            var status = Ui.Sub(mine ? account : $"{account} · {(open ? "open" : "closed")}");
+
+            var start = new CheckBox { IsChecked = profile.StartWithWindows, Content = Ui.Text("Start with Windows", 13.5, wrap: false), Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            start.ToolTip = "Starts this profile hidden in the notification area, so its reminders fire before you open it.";
+            System.Windows.Automation.AutomationProperties.SetName(start, $"Start {profile.Name} with Windows");
+            start.Click += (_, _) =>
+            {
+                bool on = start.IsChecked == true;
+                var r = ProfileHub.SetStartWithWindows(profile.Id, on);
+                if (!r.Ok) Ui.Info(r.Error ?? "Start with Windows could not be changed.");
+                else if (mine) AppState.Current.UpdateSettingsQuiet(x => x with { StartWithWindows = on });
+                Refresh();
+            };
+
+            var actions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            actions.Children.Add(start);
+            if (!mine) actions.Children.Add(Ui.Btn(open ? "Bring to front" : "Open window", () =>
+            {
+                if (!ProfileHub.Open(profile.Id)) Ui.Info($"{profile.Name} could not be opened. Details are in the log file.");
+            }));
+            actions.Children.Add(Ui.Btn("Rename", () => { new RenameProfileWindow(profile).Open(); Refresh(); }));
+            actions.Children.Add(ColourButton(profile));
+            actions.Children.Add(Ui.Btn("Create desktop shortcut", () =>
+            {
+                try
+                {
+                    var file = InstallInfo.CreateProfileShortcut(profile);
+                    Log.Info($"Profiles: desktop shortcut for {profile.Id} created: {file}");
+                    App.Current.Main.Snack($"Shortcut \"{Path.GetFileNameWithoutExtension(file)}\" is on the desktop.");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Profiles: the desktop shortcut for {profile.Id} could not be created", ex);
+                    Ui.Info("The shortcut could not be created: " + ex.Message);
+                }
+            }, "Puts a shortcut on the desktop that starts this profile"));
+            var remove = Ui.Btn("Remove", () => RemoveProfile(profile), style: "Danger");
+            remove.IsEnabled = !first && !mine;
+            remove.ToolTip = first ? "The first profile cannot be removed." : mine ? "Open another profile and remove this one from there." : "Closes its window and moves its folder to profiles\\_removed\\";
+            System.Windows.Controls.ToolTipService.SetShowOnDisabled(remove, true);
+            System.Windows.Automation.AutomationProperties.SetName(remove, $"Remove {profile.Name}");
+            actions.Children.Add(remove);
+
+            var row = new Border
+            {
+                BorderBrush = Ui.Res("BorderBrush"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 10),
+                Child = Ui.Columns("Auto,*", ProfileUi.Dot(profile, 30), Ui.Stack(title, status, actions)),
+            };
+            sec.Children.Add(row);
+        }
+        var add = Ui.Primary("＋ Add profile…", ProfileUi.OpenAdd);
+        add.IsEnabled = Profiles.CanAdd(list);
+        add.ToolTip = add.IsEnabled ? "A new window for another Google ID" : $"{Profiles.Max} of {Profiles.Max} profiles are in use. Remove one to add another.";
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(add, true);
+        sec.Children.Add(Ui.Row(add));
+        sec.Children.Add(Ui.Sub("The first profile cannot be removed. Removing another profile closes its window, signs it out and moves its folder to " +
+            "profiles\\_removed\\, where it is kept for 30 days. The Google account and its cloud data are not touched."));
+        return sec;
+    }
+
+    private Button ColourButton(Profile profile)
+    {
+        var b = Ui.Btn("Colour", () => { }, $"{Profiles.ColourName(profile.Colour)} — choose another colour");
+        b.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = b, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            for (int i = 0; i < Profiles.Palette.Length; i++)
+            {
+                var colour = Profiles.Palette[i];
+                bool current = string.Equals(colour, profile.Colour, StringComparison.OrdinalIgnoreCase);
+                var item = new MenuItem
+                {
+                    Header = Ui.Row(new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = Ui.Hex(colour), Margin = new Thickness(0, 0, 8, 0) },
+                        new TextBlock { Text = Profiles.PaletteNames[i] + (current ? "  ✓" : ""), Foreground = SystemColors.MenuTextBrush }),
+                };
+                item.Click += (_, _) =>
+                {
+                    var r = ProfileHub.SetColour(profile.Id, colour);
+                    if (!r.Ok) Ui.Info(r.Error ?? "The colour could not be changed.");
+                    Refresh();
+                };
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        };
+        return b;
+    }
+
+    private void RemoveProfile(Profile profile)
+    {
+        var account = string.IsNullOrEmpty(profile.Email) ? "" : $" ({profile.Email})";
+        if (!Ui.Confirm($"Remove the profile {profile.Name}{account} from this PC?\n\n" +
+                "Its window closes, it is signed out and its folder moves to profiles\\_removed\\, where it is kept for 30 days.\n" +
+                "The Google account and its cloud data are not touched.", "Remove profile")) return;
+        var error = ProfileHub.Remove(profile.Id);
+        if (error != null) Ui.Info(error, "Remove profile");
+        else App.Current.Main.Snack($"{profile.Name} was removed. Its folder is kept for 30 days in profiles\\_removed\\.");
         Refresh();
     }
 
@@ -509,6 +641,8 @@ public sealed class SettingsView : ScrollViewer, IPage
                 InstallInfo.OpenUrl(chosen.Release.HtmlUrl);
                 return;
             }
+            // Dialog 3.5: with several profiles open the update closes and reopens all of them — say so first.
+            if (!ProfileUi.ConfirmUpdateAll()) return;
             window.Close();
             try { await coordinator.InstallSelectedAsync(chosen.Release); }
             catch (Exception ex) { Ui.Info("The selected version could not be installed: " + ex.Message); }

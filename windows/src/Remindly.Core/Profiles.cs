@@ -1,0 +1,579 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Remindly.Core;
+
+/// <summary>One Remindly window on this PC: its own data folder, its own sign-in, its own lock.</summary>
+public sealed class Profile
+{
+    public string Id { get; set; } = Profiles.DefaultId;
+    public string Name { get; set; } = "";
+    public string Colour { get; set; } = "";
+    public bool StartWithWindows { get; set; }
+    /// <summary>The Google account last signed in to this profile (kept after sign-out is cleared — see <see cref="Profiles.SetAccount"/>).</summary>
+    public string? Uid { get; set; }
+    public string? Email { get; set; }
+    public long CreatedAt { get; set; }
+
+    public Profile Copy() => (Profile)MemberwiseClone();
+}
+
+public sealed class ProfileFile
+{
+    public int Version { get; set; } = 1;
+    public List<Profile> Profiles { get; set; } = new();
+}
+
+/// <summary>What a profile change came back with: the new list, or why nothing changed.</summary>
+public sealed record ProfileChange(List<Profile> List, Profile? Profile, string? Error)
+{
+    public bool Ok => Error == null;
+}
+
+/// <summary>One profile that was open when an update or Setup closed Remindly, so it can come back the same way.</summary>
+public sealed class ReopenEntry
+{
+    public string Id { get; set; } = Profiles.DefaultId;
+    public bool Hidden { get; set; }
+    public long At { get; set; }
+}
+
+/// <summary>
+/// Profile rules with no IO: the list, the cap, names, colours, the one-Google-ID rule, lock names and folders.
+/// The first profile ("default") is the folder Remindly always used, so nothing moves on upgrade.
+/// </summary>
+public static class Profiles
+{
+    public const string DefaultId = "default";
+    public const string DefaultName = "Default";
+    public const string RemovedFolder = "_removed";
+    public const int Max = 5;
+    public const int MaxNameLength = 24;
+    /// <summary>A removed profile's folder is kept this long before it is deleted for good.</summary>
+    public const long RemovedKeepMs = 30L * 24 * 60 * 60 * 1000;
+    /// <summary>A reopen note older than this is from an update that never finished; it is ignored.</summary>
+    public const long ReopenFreshMs = 15L * 60 * 1000;
+
+    /// <summary>Five colours, one per possible profile, readable on light and dark grounds.</summary>
+    public static readonly string[] Palette = { "#2563EB", "#C2410C", "#15803D", "#7E22CE", "#BE123C" };
+    public static readonly string[] PaletteNames = { "Blue", "Orange", "Green", "Purple", "Red" };
+
+    // ---- the list ----
+
+    /// <summary>Makes any list safe to use: the first profile always exists and comes first, ids are valid and unique, at most five.</summary>
+    public static List<Profile> Normalize(IEnumerable<Profile?>? raw)
+    {
+        var result = new List<Profile>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        Profile? first = null;
+        var rest = new List<Profile>();
+        foreach (var p0 in raw ?? Array.Empty<Profile?>())
+        {
+            if (p0 == null) continue;
+            var p = p0.Copy();
+            p.Id = (p.Id ?? "").Trim().ToLowerInvariant();
+            if (!IsValidId(p.Id) || !seen.Add(p.Id)) continue;
+            if (p.Id == DefaultId) first = p; else rest.Add(p);
+        }
+        first ??= new Profile { Id = DefaultId };
+        result.Add(first);
+        result.AddRange(rest.Take(Max - 1));
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedColours = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in result)
+        {
+            p.Name = CleanName(p.Name);
+            if (p.Name.Length == 0) p.Name = p.Id == DefaultId ? DefaultName : Capitalise(p.Id);
+            if (!usedNames.Add(p.Name)) { p.Name = UniqueName(p.Name, usedNames); usedNames.Add(p.Name); }
+            p.Uid = string.IsNullOrWhiteSpace(p.Uid) ? null : p.Uid.Trim();
+            p.Email = string.IsNullOrWhiteSpace(p.Email) ? null : p.Email.Trim();
+        }
+        foreach (var p in result)
+        {
+            var c = NormalColour(p.Colour);
+            if (c != null) { p.Colour = c; usedColours.Add(c); }
+            else p.Colour = "";
+        }
+        foreach (var p in result.Where(p => p.Colour.Length == 0))
+        {
+            p.Colour = Palette.FirstOrDefault(c => !usedColours.Contains(c)) ?? Palette[0];
+            usedColours.Add(p.Colour);
+        }
+        return result;
+    }
+
+    public static bool IsValidId(string? id)
+    {
+        if (string.IsNullOrEmpty(id) || id.Length > 32) return false;
+        if (id == RemovedFolder) return false;
+        if (!(id[0] is >= 'a' and <= 'z' or >= '0' and <= '9')) return false;
+        return id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-');
+    }
+
+    public static string CleanName(string? name)
+    {
+        var s = new string((name ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        while (s.Contains("  ")) s = s.Replace("  ", " ");
+        return s.Length > MaxNameLength ? s[..MaxNameLength].Trim() : s;
+    }
+
+    private static string Capitalise(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    private static string UniqueName(string name, ICollection<string> used)
+    {
+        for (var n = 2; n < 100; n++)
+        {
+            var suffix = " " + n;
+            var stem = name.Length + suffix.Length > MaxNameLength ? name[..(MaxNameLength - suffix.Length)].Trim() : name;
+            var candidate = stem + suffix;
+            if (!used.Contains(candidate, StringComparer.OrdinalIgnoreCase)) return candidate;
+        }
+        return name;
+    }
+
+    /// <summary>"#rrggbb" in upper case, or null when the text is not a colour.</summary>
+    public static string? NormalColour(string? colour)
+    {
+        var c = (colour ?? "").Trim();
+        if (c.Length != 7 || c[0] != '#') return null;
+        return c.Skip(1).All(Uri.IsHexDigit) ? c.ToUpperInvariant() : null;
+    }
+
+    public static string ColourName(string? colour)
+    {
+        var i = Array.FindIndex(Palette, c => string.Equals(c, colour, StringComparison.OrdinalIgnoreCase));
+        return i < 0 ? "Custom" : PaletteNames[i];
+    }
+
+    /// <summary>The first palette colour no profile uses yet.</summary>
+    public static string NextColour(IEnumerable<Profile> list)
+    {
+        var used = new HashSet<string>(list.Select(p => p.Colour), StringComparer.OrdinalIgnoreCase);
+        return Palette.FirstOrDefault(c => !used.Contains(c)) ?? Palette[0];
+    }
+
+    /// <summary>A folder-safe id from a name: "Work stuff" → "work-stuff"; never "default", "_removed" or one already taken.</summary>
+    public static string NewId(string? name, IEnumerable<string> taken)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in CleanName(name).ToLowerInvariant())
+        {
+            if (ch is >= 'a' and <= 'z' or >= '0' and <= '9') sb.Append(ch);
+            else if (sb.Length > 0 && sb[^1] != '-') sb.Append('-');
+        }
+        var stem = sb.ToString().Trim('-');
+        if (stem.Length > 20) stem = stem[..20].Trim('-');
+        if (stem.Length == 0 || stem == DefaultId) stem = "profile";
+        var used = new HashSet<string>(taken.Select(t => (t ?? "").ToLowerInvariant()), StringComparer.Ordinal) { DefaultId, RemovedFolder };
+        if (!used.Contains(stem)) return stem;
+        for (var n = 2; ; n++) if (!used.Contains($"{stem}-{n}")) return $"{stem}-{n}";
+    }
+
+    public static Profile? Find(IEnumerable<Profile> list, string? id) =>
+        list.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    public static bool CanAdd(IReadOnlyCollection<Profile> list) => list.Count < Max;
+
+    /// <summary>"3 of 5" — how the menu and Settings count profiles.</summary>
+    public static string CountLabel(IReadOnlyCollection<Profile> list) => $"{list.Count} of {Max}";
+
+    /// <summary>Why this name cannot be used, or null when it can.</summary>
+    public static string? NameProblem(IEnumerable<Profile> list, string? name, string? exceptId = null)
+    {
+        var clean = CleanName(name);
+        if (clean.Length == 0) return "Give the profile a name.";
+        if (list.Any(p => p.Id != exceptId && string.Equals(p.Name, clean, StringComparison.OrdinalIgnoreCase)))
+            return $"Another profile is already called {clean}.";
+        return null;
+    }
+
+    public static ProfileChange Add(IEnumerable<Profile> current, string? name, string? colour, bool startWithWindows, long now,
+        IEnumerable<string>? foldersOnDisk = null)
+    {
+        var list = Normalize(current);
+        if (!CanAdd(list)) return new(list, null, $"{Max} of {Max} profiles are in use. Remove one to add another.");
+        var problem = NameProblem(list, name);
+        if (problem != null) return new(list, null, problem);
+        var taken = list.Select(p => p.Id).Concat(foldersOnDisk ?? Array.Empty<string>());
+        var p = new Profile
+        {
+            Id = NewId(name, taken), Name = CleanName(name), Colour = NormalColour(colour) ?? NextColour(list),
+            StartWithWindows = startWithWindows, CreatedAt = now,
+        };
+        list.Add(p);
+        return new(list, p, null);
+    }
+
+    public static ProfileChange Rename(IEnumerable<Profile> current, string id, string? name)
+    {
+        var list = Normalize(current);
+        var p = Find(list, id);
+        if (p == null) return new(list, null, "That profile no longer exists.");
+        var problem = NameProblem(list, name, p.Id);
+        if (problem != null) return new(list, null, problem);
+        p.Name = CleanName(name);
+        return new(list, p, null);
+    }
+
+    public static ProfileChange SetColour(IEnumerable<Profile> current, string id, string? colour)
+    {
+        var list = Normalize(current);
+        var p = Find(list, id);
+        var c = NormalColour(colour);
+        if (p == null) return new(list, null, "That profile no longer exists.");
+        if (c == null) return new(list, null, "That is not a colour.");
+        p.Colour = c;
+        return new(list, p, null);
+    }
+
+    public static ProfileChange SetStartWithWindows(IEnumerable<Profile> current, string id, bool on)
+    {
+        var list = Normalize(current);
+        var p = Find(list, id);
+        if (p == null) return new(list, null, "That profile no longer exists.");
+        p.StartWithWindows = on;
+        return new(list, p, null);
+    }
+
+    /// <summary>The first profile can never be removed: it is the folder Remindly always used.</summary>
+    public static ProfileChange Remove(IEnumerable<Profile> current, string id)
+    {
+        var list = Normalize(current);
+        var p = Find(list, id);
+        if (p == null) return new(list, null, "That profile no longer exists.");
+        if (p.Id == DefaultId) return new(list, null, "The first profile cannot be removed.");
+        list.Remove(p);
+        return new(list, p, null);
+    }
+
+    // ---- one Google ID, one profile ----
+
+    /// <summary>Records which Google account a profile holds; pass nulls on sign-out so the ID is free for another profile.</summary>
+    public static ProfileChange SetAccount(IEnumerable<Profile> current, string id, string? uid, string? email)
+    {
+        var list = Normalize(current);
+        var p = Find(list, id);
+        if (p == null) return new(list, null, "That profile no longer exists.");
+        p.Uid = string.IsNullOrWhiteSpace(uid) ? null : uid.Trim();
+        p.Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+        return new(list, p, null);
+    }
+
+    /// <summary>
+    /// The other profile already holding this Google ID, open or closed — two profiles on one ID would ring every reminder twice.
+    /// Matches on the account id, and on the e-mail too so a list written before the id was known still counts.
+    /// </summary>
+    public static Profile? OwnerOf(IEnumerable<Profile> list, string? uid, string? email, string exceptId)
+    {
+        var u = (uid ?? "").Trim();
+        var e = (email ?? "").Trim();
+        if (u.Length == 0 && e.Length == 0) return null;
+        foreach (var p in list)
+        {
+            if (string.Equals(p.Id, exceptId, StringComparison.OrdinalIgnoreCase)) continue;
+            if (u.Length > 0 && string.Equals(p.Uid, u, StringComparison.Ordinal)) return p;
+            if (e.Length > 0 && string.Equals(p.Email, e, StringComparison.OrdinalIgnoreCase)) return p;
+        }
+        return null;
+    }
+
+    /// <summary>A profile name from an e-mail, for "Open this ID in a new profile": third.id@gmail.com → "Third id".</summary>
+    public static string NameFromEmail(string? email, IEnumerable<Profile> list)
+    {
+        var local = (email ?? "").Split('@')[0];
+        var words = new string(local.Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray());
+        var name = CleanName(words);
+        if (name.Length == 0) name = "Profile";
+        name = CleanName(Capitalise(name));
+        var used = list.Select(p => p.Name).ToList();
+        return used.Contains(name, StringComparer.OrdinalIgnoreCase) ? UniqueName(name, used) : name;
+    }
+
+    // ---- what the screen says ----
+
+    /// <summary>The letter in the profile chip: "Work" → "W".</summary>
+    public static string Initial(string? name)
+    {
+        var s = CleanName(name);
+        foreach (var c in s) if (char.IsLetterOrDigit(c)) return char.ToUpperInvariant(c).ToString();
+        return "•";
+    }
+
+    /// <summary>The window title stays as it was until a second profile exists; then every window names its profile.</summary>
+    public static string WindowTitle(string baseTitle, IReadOnlyCollection<Profile> list, string id)
+    {
+        var p = Find(list, id);
+        return list.Count > 1 && p != null ? $"{baseTitle} — {p.Name}" : baseTitle;
+    }
+
+    /// <summary>Whether reminders, the tray and the title name the profile: only once there is more than one.</summary>
+    public static bool ShowsIdentity(IReadOnlyCollection<Profile> list) => list.Count > 1;
+
+    /// <summary>"Work · second.id@gmail.com" — the line a reminder card and the tray carry.</summary>
+    public static string IdentityLine(Profile p) => string.IsNullOrEmpty(p.Email) ? p.Name : $"{p.Name} · {p.Email}";
+
+    /// <summary>
+    /// Tray tooltip, cut to the 63 characters Windows allows. With one profile it reads as it always did
+    /// ("Remindly 2.23.0" and the next reminder below); with more, the first line names the profile.
+    /// </summary>
+    public static string TrayText(string baseTitle, IReadOnlyCollection<Profile> list, string id, string? next)
+    {
+        var p = Find(list, id);
+        var head = ShowsIdentity(list) && p != null ? $"{baseTitle} · {p.Name}" : baseTitle;
+        var text = string.IsNullOrEmpty(next) ? head : $"{head}\n{next}";
+        return text.Length > 63 ? text[..63] : text;
+    }
+
+    /// <summary>A balloon's title names its profile once there is more than one: "Remindly update · Work".</summary>
+    public static string BalloonTitle(string title, IReadOnlyCollection<Profile> list, string id)
+    {
+        var p = Find(list, id);
+        return ShowsIdentity(list) && p != null ? $"{title} · {p.Name}" : title;
+    }
+
+    /// <summary>How the menu describes a row.</summary>
+    public static string RowStatus(Profile p, string thisId, bool open)
+    {
+        if (p.Id == thisId) return "this window";
+        var account = string.IsNullOrEmpty(p.Email) ? "not signed in" : p.Email;
+        return open ? $"{account} · open" : $"{account} · closed";
+    }
+
+    // ---- folders ----
+
+    /// <summary>The first profile lives in the folder Remindly always used; the others under profiles\&lt;id&gt;.</summary>
+    public static string FolderFor(string baseRoot, string? id) =>
+        string.IsNullOrEmpty(id) || id == DefaultId ? baseRoot : Path.Combine(baseRoot, "profiles", id);
+
+    public static string RemovedRoot(string baseRoot) => Path.Combine(baseRoot, "profiles", RemovedFolder);
+
+    /// <summary>"work-20261202-101500" — the id and when it was removed.</summary>
+    public static string RemovedFolderName(string id, DateTime removedAt) => $"{id}-{removedAt:yyyyMMdd-HHmmss}";
+
+    /// <summary>When a folder under profiles\_removed was removed, read back from its name; null when the name is not ours.</summary>
+    public static DateTime? RemovedAt(string folderName)
+    {
+        if (folderName.Length < 16) return null;
+        var stamp = folderName[^15..];
+        return DateTime.TryParseExact(stamp, "yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var at) && folderName[^16] == '-' ? at : null;
+    }
+
+    public static bool RemovedExpired(string folderName, DateTime now) =>
+        RemovedAt(folderName) is { } at && (now - at).TotalMilliseconds > RemovedKeepMs;
+
+    // ---- locks ----
+
+    /// <summary>The first profile keeps the names 2.22 used, so an old copy and a new one still see each other.</summary>
+    public static string LockName(string? id) => Suffixed(@"Local\Remindly.SingleInstance", id);
+    public static string ActivateName(string? id) => Suffixed(@"Local\Remindly.Activate", id);
+    public static string ExitName(string? id) => Suffixed(@"Local\Remindly.Exit", id);
+    public const string UpdateLockName = @"Local\Remindly.Update";
+
+    private static string Suffixed(string name, string? id) =>
+        string.IsNullOrEmpty(id) || id == DefaultId ? name : $"{name}.{id}";
+
+    // ---- start with Windows ----
+
+    /// <summary>
+    /// The profiles the one Run entry starts, hidden in the tray. An entry written before profiles existed
+    /// means "start Remindly", so with no profile marked it starts the first one.
+    /// </summary>
+    public static List<string> AutostartIds(IReadOnlyCollection<Profile> list)
+    {
+        var ids = list.Where(p => p.StartWithWindows).Select(p => p.Id).ToList();
+        return ids.Count > 0 ? ids : new List<string> { DefaultId };
+    }
+
+    public static bool AnyStartsWithWindows(IEnumerable<Profile> list) => list.Any(p => p.StartWithWindows);
+
+    // ---- update: close every profile, reopen the same set ----
+
+    /// <summary>The newest note per profile, in list order, dropping stale notes and profiles that no longer exist.</summary>
+    public static List<ReopenEntry> ReopenPlan(IEnumerable<ReopenEntry?>? notes, IReadOnlyCollection<Profile> list, long now)
+    {
+        var newest = new Dictionary<string, ReopenEntry>(StringComparer.Ordinal);
+        foreach (var n in notes ?? Array.Empty<ReopenEntry?>())
+        {
+            if (n == null || now - n.At > ReopenFreshMs || n.At - now > ReopenFreshMs) continue;
+            var id = (n.Id ?? "").ToLowerInvariant();
+            if (Find(list, id) == null) continue;
+            if (!newest.TryGetValue(id, out var have) || n.At >= have.At) newest[id] = new ReopenEntry { Id = id, Hidden = n.Hidden, At = n.At };
+        }
+        return list.Where(p => newest.ContainsKey(p.Id)).Select(p => newest[p.Id]).ToList();
+    }
+
+    /// <summary>"Personal and Work" / "Personal, Work and Home" — the names the update dialog lists.</summary>
+    public static string JoinNames(IReadOnlyList<string> names) => names.Count switch
+    {
+        0 => "",
+        1 => names[0],
+        _ => string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1],
+    };
+
+    /// <summary>Arguments that start one profile: nothing extra for the first, so old shortcuts keep working.</summary>
+    public static string StartArguments(string id, bool tray = false, string? baseDirOverride = null, bool updated = false, bool cloudSetup = false)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrEmpty(id) && id != DefaultId) { parts.Add("--profile"); parts.Add(id); }
+        if (tray) parts.Add("--tray");
+        if (updated) parts.Add("--updated");
+        if (cloudSetup) parts.Add("--cloud-setup");
+        if (!string.IsNullOrEmpty(baseDirOverride)) { parts.Add("--data-dir"); parts.Add("\"" + baseDirOverride.TrimEnd('\\') + "\""); }
+        return string.Join(" ", parts);
+    }
+}
+
+/// <summary>profiles.json and reopen.json in the shared folder; every change goes through one cross-process lock.</summary>
+public static class ProfileStore
+{
+    private static readonly JsonSerializerOptions Options = new(Json.Options) { WriteIndented = true };
+
+    /// <summary>The list as it is on disk now. A damaged file is kept aside and the profiles are rebuilt from their folders.</summary>
+    public static List<Profile> Load()
+    {
+        var path = AppPaths.ProfilesFile;
+        try
+        {
+            if (!File.Exists(path)) return Profiles.Normalize(FromFolders());
+            var file = JsonSerializer.Deserialize<ProfileFile>(File.ReadAllText(path, Encoding.UTF8), Options);
+            if (file?.Profiles == null) throw new InvalidDataException("profiles.json holds no profile list");
+            return Profiles.Normalize(file.Profiles);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("profiles.json unreadable — kept aside, profiles rebuilt from their folders", ex);
+            try { if (File.Exists(path)) File.Copy(path, path + $".broken-{DateTime.Now:yyyyMMdd-HHmmss}", true); } catch { }
+            return Profiles.Normalize(FromFolders());
+        }
+    }
+
+    /// <summary>Profiles whose folders exist: the names are lost with a damaged list, the data is not.</summary>
+    private static IEnumerable<Profile> FromFolders() =>
+        FolderIds().Select(id => new Profile { Id = id });
+
+    /// <summary>Ids of the folders under profiles\ (never _removed), so a new profile cannot land on an old folder.</summary>
+    public static List<string> FolderIds()
+    {
+        try
+        {
+            if (!Directory.Exists(AppPaths.ProfilesDir)) return new();
+            return Directory.GetDirectories(AppPaths.ProfilesDir).Select(d => Path.GetFileName(d).ToLowerInvariant())
+                .Where(Profiles.IsValidId).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        }
+        catch (Exception ex) { Log.Error("could not list the profile folders", ex); return new(); }
+    }
+
+    /// <summary>Reads, changes and writes the list under the lock, so two windows cannot overwrite each other.</summary>
+    public static ProfileChange Update(Func<List<Profile>, ProfileChange> change)
+    {
+        using var gate = Gate();
+        var before = Load();
+        var result = change(before);
+        if (!result.Ok) return result;
+        var list = Profiles.Normalize(result.List);
+        Write(AppPaths.ProfilesFile, JsonSerializer.Serialize(new ProfileFile { Profiles = list }, Options));
+        return result with { List = list, Profile = result.Profile == null ? null : Profiles.Find(list, result.Profile.Id) ?? result.Profile };
+    }
+
+    // ---- reopen notes ----
+
+    private static string ReopenFile => Path.Combine(AppPaths.BaseRoot, "reopen.json");
+
+    /// <summary>Called by a profile that is closing for an update or Setup: "I was open, bring me back (hidden or shown)".</summary>
+    public static void NoteReopen(string id, bool hidden, long now)
+    {
+        try
+        {
+            using var gate = Gate();
+            var notes = ReadNotes();
+            notes.RemoveAll(n => n.Id == id || now - n.At > Profiles.ReopenFreshMs);
+            notes.Add(new ReopenEntry { Id = id, Hidden = hidden, At = now });
+            Write(ReopenFile, JsonSerializer.Serialize(notes, Options));
+        }
+        catch (Exception ex) { Log.Error($"could not note profile {id} for reopening after the update", ex); }
+    }
+
+    /// <summary>Reads the notes once and removes them: the first start after an update reopens the set, later starts do not.</summary>
+    public static List<ReopenEntry> TakeReopen(IReadOnlyCollection<Profile> list, long now)
+    {
+        try
+        {
+            using var gate = Gate();
+            var notes = ReadNotes();
+            try { File.Delete(ReopenFile); } catch { }
+            return Profiles.ReopenPlan(notes, list, now);
+        }
+        catch (Exception ex) { Log.Error("could not read which profiles to reopen after the update", ex); return new(); }
+    }
+
+    private static List<ReopenEntry> ReadNotes()
+    {
+        try
+        {
+            if (!File.Exists(ReopenFile)) return new();
+            return JsonSerializer.Deserialize<List<ReopenEntry>>(File.ReadAllText(ReopenFile, Encoding.UTF8), Options) ?? new();
+        }
+        catch (Exception ex) { Log.Error("reopen.json unreadable — ignored", ex); return new(); }
+    }
+
+    // ---- removing a profile's folder ----
+
+    /// <summary>
+    /// Moves a removed profile's folder to profiles\_removed\ (kept 30 days). Returns the new place, or null when there was no folder.
+    /// Throws when the folder is in use, so the caller can leave the profile in the list.
+    /// </summary>
+    public static string? MoveToRemoved(string id, DateTime now)
+    {
+        if (!Profiles.IsValidId(id) || id == Profiles.DefaultId) throw new ArgumentException("not a removable profile", nameof(id));
+        var from = Profiles.FolderFor(AppPaths.BaseRoot, id);
+        if (!Directory.Exists(from)) return null;
+        var root = Profiles.RemovedRoot(AppPaths.BaseRoot);
+        Directory.CreateDirectory(root);
+        var to = Path.Combine(root, Profiles.RemovedFolderName(id, now));
+        for (var n = 2; Directory.Exists(to); n++) to = Path.Combine(root, Profiles.RemovedFolderName(id, now.AddSeconds(n)));
+        Directory.Move(from, to);
+        return to;
+    }
+
+    /// <summary>Deletes removed-profile folders older than 30 days. Returns how many went.</summary>
+    public static int PurgeRemoved(DateTime now)
+    {
+        var gone = 0;
+        try
+        {
+            var root = Profiles.RemovedRoot(AppPaths.BaseRoot);
+            if (!Directory.Exists(root)) return 0;
+            foreach (var dir in Directory.GetDirectories(root))
+            {
+                if (!Profiles.RemovedExpired(Path.GetFileName(dir), now)) continue;
+                try { Directory.Delete(dir, true); gone++; }
+                catch (Exception ex) { Log.Error($"could not delete the removed profile folder {Path.GetFileName(dir)}", ex); }
+            }
+        }
+        catch (Exception ex) { Log.Error("could not clean up removed profile folders", ex); }
+        return gone;
+    }
+
+    // ---- plumbing ----
+
+    private static void Write(string path, string json)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, json, new UTF8Encoding(false));
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    /// <summary>A lock file opened for one process at a time; waits up to five seconds for another window to finish.</summary>
+    private static IDisposable Gate()
+    {
+        Directory.CreateDirectory(AppPaths.BaseRoot);
+        var path = Path.Combine(AppPaths.BaseRoot, "profiles.lock");
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.None); }
+            catch (IOException) when (attempt < 100) { Thread.Sleep(50); }
+        }
+    }
+}

@@ -7,12 +7,42 @@ namespace Remindly.Core;
 
 public static class AppPaths
 {
-    /// <summary>Overridable (tests, --data-dir). Default: %LOCALAPPDATA%\Remindly — shared by the installed and the portable copy.</summary>
-    public static string DataRoot { get; set; } = Path.Combine(
+    private static string _base = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Remindly");
+    private static string _data = _base;
+
+    /// <summary>
+    /// The folder every profile shares: profiles.json, updates\ and the first profile's own data.
+    /// Default: %LOCALAPPDATA%\Remindly — shared by the installed and the portable copy.
+    /// </summary>
+    public static string BaseRoot => _base;
+
+    /// <summary>
+    /// This profile's folder. Setting it (tests, --data-dir) moves the shared folder too and selects the first profile,
+    /// whose data sits directly in it — exactly where Remindly kept it before profiles existed.
+    /// </summary>
+    public static string DataRoot
+    {
+        get => _data;
+        set { _base = value; _data = value; ProfileId = Profiles.DefaultId; }
+    }
+
+    /// <summary>The profile this process runs as.</summary>
+    public static string ProfileId { get; private set; } = Profiles.DefaultId;
+
+    /// <summary>Points this process at one profile's folder; the shared folder stays where it is.</summary>
+    public static void SelectProfile(string? id)
+    {
+        ProfileId = string.IsNullOrEmpty(id) ? Profiles.DefaultId : id;
+        _data = Profiles.FolderFor(_base, ProfileId);
+    }
+
     public static string DataFile => Path.Combine(DataRoot, "remindly-data.json");
     public static string BackupDir => Path.Combine(DataRoot, "backups");
-    public static string UpdatesDir => Path.Combine(DataRoot, "updates");
+    /// <summary>Downloads are shared: one update serves every profile.</summary>
+    public static string UpdatesDir => Path.Combine(BaseRoot, "updates");
+    public static string ProfilesFile => Path.Combine(BaseRoot, "profiles.json");
+    public static string ProfilesDir => Path.Combine(BaseRoot, "profiles");
     public static string LogFile => Path.Combine(DataRoot, "remindly.log");
     public static void Ensure()
     {
