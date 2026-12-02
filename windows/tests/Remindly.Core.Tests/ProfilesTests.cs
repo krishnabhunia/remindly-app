@@ -300,6 +300,39 @@ public class ProfileRulesTests
         Assert.Equal("3 of 5", Profiles.CountLabel(list));
     }
 
+    // ---- desktop shortcuts ----
+
+    /// <summary>
+    /// Review round 3 (PR #35): "Work/Home" and "Work:Home" both gave "Remindly - Work Home.lnk"; the second shortcut
+    /// replaced the first, and removing either profile deleted the other's shortcut.
+    /// </summary>
+    [Fact]
+    public void Shortcut_TwoNamesThatGiveTheSameFileName_GetDifferentFiles()
+    {
+        Assert.Equal("Remindly - Work.lnk", Profiles.ShortcutFileName("Work"));
+        Assert.Equal(Profiles.ShortcutFileName("Work/Home"), Profiles.ShortcutFileName("Work:Home"));   // the clash the finding describes…
+        Assert.Equal("Remindly - Work Home.lnk", Profiles.ShortcutFileName("Work/Home"));
+        Assert.Equal("Remindly - Work Home (2).lnk", Profiles.ShortcutFileName("Work:Home", attempt: 2));   // …and the way out of it
+        Assert.NotEqual(Profiles.ShortcutFileName("Work/Home", 1), Profiles.ShortcutFileName("Work:Home", 2));
+        Assert.Equal("Remindly - profile.lnk", Profiles.ShortcutFileName("///"));
+        Assert.Equal("Remindly - A B.lnk", Profiles.ShortcutFileName("A<>|?*\"B."));
+    }
+
+    [Fact]
+    public void Shortcut_BelongsToTheProfileItStarts_NotToWhoeverSharesItsFileName()
+    {
+        Assert.True(Profiles.ShortcutStarts("--profile work-home", "work-home"));
+        Assert.False(Profiles.ShortcutStarts("--profile work-home", "work-home-2"));     // the other profile's shortcut is not ours
+        Assert.True(Profiles.ShortcutStarts("--profile work-home-2 --tray", "work-home-2"));
+        Assert.True(Profiles.ShortcutStarts("--data-dir \"C:\\x\" --profile \"Work\"", "work"));
+        Assert.True(Profiles.ShortcutStarts("", "default"));                             // no --profile starts the first profile
+        Assert.False(Profiles.ShortcutStarts("", "work"));
+        Assert.False(Profiles.ShortcutStarts("--profile work", "default"));
+        // What the app writes is what it recognises.
+        Assert.True(Profiles.ShortcutStarts(Profiles.StartArguments("work"), "work"));
+        Assert.True(Profiles.ShortcutStarts(Profiles.StartArguments("default"), "default"));
+    }
+
     // ---- reminder cards of several profiles ----
 
     [Fact]

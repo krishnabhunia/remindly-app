@@ -349,6 +349,33 @@ public static class Profiles
         return open ? $"{account} · open" : $"{account} · closed";
     }
 
+    // ---- desktop shortcuts ----
+
+    /// <summary>
+    /// "Remindly - Work.lnk". Characters a file name cannot hold become spaces, so two different profile names can
+    /// give the same file name; <paramref name="attempt"/> 2, 3… then give "Remindly - Work (2).lnk".
+    /// </summary>
+    public static string ShortcutFileName(string? profileName, int attempt = 1)
+    {
+        const string invalid = "\\/:*?\"<>|";
+        var safe = new string((profileName ?? "").Select(c => invalid.Contains(c) || char.IsControl(c) ? ' ' : c).ToArray()).Trim().TrimEnd('.');
+        while (safe.Contains("  ")) safe = safe.Replace("  ", " ");
+        if (safe.Length == 0) safe = "profile";
+        return attempt <= 1 ? $"Remindly - {safe}.lnk" : $"Remindly - {safe} ({attempt}).lnk";
+    }
+
+    /// <summary>
+    /// Does a shortcut with these arguments start the profile <paramref name="id"/>? A shortcut is only reused or
+    /// deleted for the profile it really starts — never because its file name happens to fit.
+    /// </summary>
+    public static bool ShortcutStarts(string? arguments, string id)
+    {
+        var parts = (arguments ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var at = Array.FindIndex(parts, a => a.Equals("--profile", StringComparison.OrdinalIgnoreCase));
+        var named = at >= 0 && at + 1 < parts.Length ? parts[at + 1].Trim('"').ToLowerInvariant() : DefaultId;
+        return named == (string.IsNullOrEmpty(id) ? DefaultId : id);
+    }
+
     // ---- reminder cards of several profiles ----
 
     /// <summary>
