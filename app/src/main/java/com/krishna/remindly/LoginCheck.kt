@@ -391,6 +391,9 @@ object LoginGate {
             .onFailure { Logger.e(context, "LOGIN", it, "the wait for the account's settings could not be saved") }
     }
 
+    /** Account switcher: after the cloud read on switching back, the account's own settings win the first exchange. */
+    fun expectAccountSettingsFirst(context: Context, uid: String) = awaitAccountSettings(context, uid)
+
     fun awaitingAccountSettings(context: Context, uid: String?): Boolean =
         !uid.isNullOrEmpty() && runCatching { prefs(context).getString(K_AWAIT_SETTINGS, null) }.getOrNull() == uid
 

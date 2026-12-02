@@ -45,20 +45,29 @@ object CallStore {
     fun activeByNumber(norm: String): CallReminder? =
         calls.value.firstOrNull { !it.done && normalizePhone(it.number) == norm }
 
+    // Account switcher (design D4, review fix): the call-log scan writes here from its own thread after blocking
+    // contact look-ups. Every write goes through Accounts.guardedWrite, so one that began for an account which is
+    // no longer active is dropped instead of landing in the other account's calls.json.
     fun upsert(r: CallReminder) {
-        val stamped = r.copy(updatedAt = System.currentTimeMillis())
-        calls.value = calls.value.filter { it.id != stamped.id } + stamped
-        save()
+        Accounts.guardedWrite("a call reminder") {
+            val stamped = r.copy(updatedAt = System.currentTimeMillis())
+            calls.value = calls.value.filter { it.id != stamped.id } + stamped
+            save()
+        }
     }
 
     fun delete(id: Long) {
-        calls.value = calls.value.filter { it.id != id }
-        save()
+        Accounts.guardedWrite("a call reminder") {
+            calls.value = calls.value.filter { it.id != id }
+            save()
+        }
     }
 
     fun replaceAll(newCalls: List<CallReminder>) {
-        calls.value = newCalls
-        save()
+        Accounts.guardedWrite("the call reminders") {
+            calls.value = newCalls
+            save()
+        }
     }
 }
 
@@ -139,8 +148,12 @@ object CallEngine {
 
     fun process(context: Context) {
         scanExec.execute {
-            runCatching { processNow(context) }
-                .onFailure { Logger.e(context, "CALLSCAN", it, "scan crashed") }
+            // The scan belongs to the account that is active when it starts; see CallStore.upsert.
+            Accounts.bindThread()
+            try {
+                runCatching { processNow(context) }
+                    .onFailure { Logger.e(context, "CALLSCAN", it, "scan crashed") }
+            } finally { Accounts.unbindThread() }
         }
     }
 

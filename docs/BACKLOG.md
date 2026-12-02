@@ -293,7 +293,7 @@ THE RULES: `files/accounts.json` lists the saved Google IDs (at most 5), which o
 THREE COMPANIONS
 - Exception handling: a switch is all or nothing. A failed Google or Firebase sign-in changes nothing and sync of the current ID resumes. If `accounts.json` cannot be saved, the alarms that were just cancelled are armed again and the phone stays on the previous ID. If anything fails after the swap, the previous folder, link and alarms are put back. Each case says so in one line. A damaged `accounts.json` is kept as `accounts.json.broken-<time>` and rebuilt from its backup copy or from the owner notes in the folders; if neither is there the phone shows "no account" and uploads nothing until the login check has asked. A remove stops when the backup copy cannot be written.
 - Logging: `Logger.e` with tag ACCOUNT on every failed step of a switch, a refused silent sign-in, a refused sixth ID, a session of another ID found at app start, a failed save of `accounts.json`, a failed backup before a removal.
-- Tests: `V224AccountsTest` (25, rules) and `V224AccountSwitchTest` (27, the engine against the real stores and the shadowed AlarmManager); 763 Android tests in total, all passing. End-state tests in the words of the design: "after switching to Work, no alarm of Personal is scheduled" and "after switching back, every alarm of Personal is scheduled again". Negative controls, each run by breaking the code: no silence step (4 tests fail), the link does not follow the switch (2), one folder for all accounts (7), no re-arm (4). Device checklist: section AS.
+- Tests: `V224AccountsTest` (29, rules) and `V224AccountSwitchTest` (32, the engine against the real stores and the shadowed AlarmManager); 772 Android tests in total, all passing. End-state tests in the words of the design: "after switching to Work, no alarm of Personal is scheduled" and "after switching back, every alarm of Personal is scheduled again". Negative controls, each run by breaking the code: no silence step (4 tests fail), the link does not follow the switch (2), one folder for all accounts (7), no re-arm (4). Device checklist: section AS.
 
 AS BUILT, DIFFERENT FROM THE DRAWING: listed in section 5 of `docs/design/remindly-2.21.0.D4-design.html`. The main one: the existing data is NOT moved into `accounts/<uid>/` on upgrade; it stays where it is and `accounts.json` records its owner, so an upgrade cannot lose or misplace a file.
 
@@ -309,10 +309,21 @@ REVIEW ROUND 1 (automated review of PR #37, 2-Dec-2026). Five findings, each che
 
 Negative controls for these fixes (code broken on purpose, tests must fail): recovery trusting the link (3 fail), no re-check (1), cap after the no-account branch (1), Firebase left on the other ID (2).
 
+REVIEW ROUND 2 (re-review of PR #37, 2-Dec-2026). Four findings, each checked against the code, all four real, all fixed:
+
+| SrNo. | Finding | Root cause | Fix | Test |
+|---|---|---|---|---|
+| 6 | ⚑ P1. Switching back to a saved account sent the phone's records first. A change made on another device while the account was paused (an edit, a tick, a deletion) could be overwritten by the phone's older copy | Sync replays every local record when the ID changes, before the listeners deliver the account's records (for a plain app start this is the known issue #23) | A linked account that is paused is marked `needsCloudRead`. After switching back, sync is held at a second gate until the account's records have been read from the server and merged into the phone (newer change wins, deletions included; its settings win the first exchange). A failed read sends nothing and is tried again every minute | `switchingBack_readsTheCloudFirst_soAChangeMadeOnAnotherDeviceIsNotUndone`, `…_whileTheCloudCannotBeRead_sendsNothing`, a control for a never-paused account |
+| 7 | ⚑ P1. The call-log scan looks contacts up on its own thread and then saves the reminder it started with; a switch in between put the previous account's call reminder into the new account's folder | Background writes knew nothing about the account boundary | The swap and every call-reminder write take one lock; a background thread is bound to the account that was active when its work began, and a write from a thread bound to an earlier account is dropped and logged | `aBackgroundChangeThatBeganForPersonal_isNotSavedIntoWork` and its control |
+| 8 | After a start-up that found Firebase signed in as another ID, sharing was not restarted when the right session came back | Only sync was restarted | Sharing is restarted there too | Read in code; no automated test (needs Firestore) |
+| 9 | Daily backups of two accounts on the same day had the same file name, and keep-newest-7 counted all accounts together | One name pattern for every account | The data in the app's files folder keeps its name; an added account's daily copy carries a tag from its folder (`remindly-data-acc-<tag>-<date>.json`); the clean-up counts the active account's own copies only | `dailyBackups_keepTheirOldName…`, `cleanUp_countsOnlyTheAccountsOwnDailyBackups` |
+
+Negative controls: no cloud-read gate (2 tests fail), background writes not guarded (1).
+
 KNOWN LIMITS (not fixed here)
 1. Not verified on a phone: two real Google sign-ins, the silent switch back (`silentSignIn` with the saved ID; if Google refuses, its chooser opens), the look of the drawer, sheets, strip and notifications, alarms after a switch followed by a restart of the phone, geofences after a switch. DEVICE-CHECKLIST section AS.
 2. Calendar events Remindly wrote into the phone's calendar for a paused ID stay there; the calendar app may still remind about them.
-3. Daily automatic backups and Backup & Restore cover the active ID only.
+3. Daily automatic backups and Backup & Restore cover the active ID only (each ID keeps its own daily copies). A plain app start still sends the phone's records without reading the account first (issue #23, older than this work); only the switch back from a pause reads first.
 4. The call-log scan creates missed-call reminders in whichever ID is active when the scan runs.
 5. After a failed login check of a newly added ID, "Sign out" lands on "This phone · No account", not on the previous ID; switch back from ☰ → ACCOUNT.
 6. List sharing (shared lists) restarts for the active ID; shares of a paused ID are not shown until it is active again.

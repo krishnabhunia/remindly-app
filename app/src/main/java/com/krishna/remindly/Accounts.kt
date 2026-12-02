@@ -5,7 +5,12 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 
 /*
@@ -41,7 +46,12 @@ data class SavedAccount(
     /** The login check finished for this ID, so the data in its folder belongs to it. */
     val linked: Boolean = false,
     /** When it last stopped being the active account (for "Missed while away"). 0 = never paused. */
-    val pausedAt: Long = 0L
+    val pausedAt: Long = 0L,
+    /**
+     * Set when a linked account is paused: other devices may change its records meanwhile, so after switching back
+     * the account's cloud records are read and merged into the phone BEFORE anything is sent. Cleared by that read.
+     */
+    val needsCloudRead: Boolean = false
 )
 
 data class AccountsFile(
@@ -74,7 +84,7 @@ fun healAccounts(raw: AccountsFile?): AccountsFile {
     val list = (r.accounts ?: emptyList()).filter { it != null && !it.uid.isNullOrBlank() }.map {
         SavedAccount(
             uid = it.uid.trim(), email = (it.email ?: "").trim(), name = (it.name ?: "").trim(), colour = it.colour ?: "",
-            folder = safeFolder(it.folder ?: ""), linked = it.linked, pausedAt = it.pausedAt
+            folder = safeFolder(it.folder ?: ""), linked = it.linked, pausedAt = it.pausedAt, needsCloudRead = it.needsCloudRead
         )
     }.distinctBy { it.uid }
     val named = ArrayList<SavedAccount>()
@@ -196,7 +206,8 @@ fun withAccountAdded(file: AccountsFile, uid: String, email: String?): Pair<Acco
 fun withActive(file: AccountsFile, key: String, now: Long): AccountsFile {
     if (key == file.active) return file
     if (key.isNotEmpty() && findAccount(file, key) == null) return file
-    val paused = file.accounts.map { if (it.uid == file.active) it.copy(pausedAt = now) else it }
+    // A linked account that is paused must read its cloud records before it sends anything again.
+    val paused = file.accounts.map { if (it.uid == file.active) it.copy(pausedAt = now, needsCloudRead = it.linked) else it }
     // Leaving for "no account" needs a place for that data: the app's files folder when no account owns it.
     val local = if (key.isEmpty() && file.localFolder == null) freeLocalFolder(paused) else file.localFolder
     return file.copy(active = key, accounts = paused, localFolder = local)
@@ -233,6 +244,34 @@ fun withLinked(file: AccountsFile, uid: String, email: String?): AccountsFile {
     return file.copy(active = uid, accounts = file.accounts.map {
         if (it.uid == current.uid) it.copy(uid = uid, email = email ?: "", linked = true) else it
     })
+}
+
+/** The account's cloud records were read and merged: it may send again. */
+fun withCloudRead(file: AccountsFile, uid: String): AccountsFile =
+    file.copy(accounts = file.accounts.map { if (it.uid == uid) it.copy(needsCloudRead = false) else it })
+
+/** True while [uid] is the active account and still has to read its cloud records before sending anything. */
+fun mustReadCloudFirst(file: AccountsFile, uid: String?): Boolean =
+    uid != null && uid == file.active && findAccount(file, uid)?.needsCloudRead == true
+
+/**
+ * Daily backups are kept per account. The data in the app's files folder keeps the name it always had
+ * ("remindly-data-20261202.json"); an added account's carries a tag from its folder
+ * ("remindly-data-acc-uidsecon-20261202.json"), so one account's copy never replaces or evicts another's.
+ */
+fun dailyBackupTag(folder: String): String =
+    safeFolder(folder).substringAfter('/', "").filter { it.isLetterOrDigit() }.take(8).lowercase()
+
+fun dailyBackupName(folder: String, yyyymmdd: String): String {
+    val tag = dailyBackupTag(folder)
+    return if (tag.isEmpty()) "remindly-data-$yyyymmdd.json" else "remindly-data-acc-$tag-$yyyymmdd.json"
+}
+
+/** Is [name] a daily backup of the account that lives in [folder]? (Only those count for its keep-newest-7 clean-up.) */
+fun isDailyBackupOf(name: String, folder: String): Boolean {
+    val tag = dailyBackupTag(folder)
+    val pattern = if (tag.isEmpty()) Regex("^remindly-data-\\d{8}\\.json$") else Regex("^remindly-data-acc-" + Regex.escape(tag) + "-\\d{8}\\.json$")
+    return pattern.matches(name)
 }
 
 fun withAccountRemoved(file: AccountsFile, uid: String): AccountsFile =
@@ -386,6 +425,31 @@ object Accounts {
     val missed = MutableStateFlow<MissedSummary?>(null)
     /** The e-mail of a saved ID whose silent sign-in Google refused: the screen opens Google's chooser for it. */
     val needsChooser = MutableStateFlow<String?>(null)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /**
+     * Background work (the call-log scan and its contact look-ups) runs on its own thread and writes to the stores
+     * after blocking queries. A write that started for one account must never land in another account's folder:
+     * the swap and every store write of such a thread take this lock, and a thread bound to an older epoch is refused.
+     */
+    val swapLock = Any()
+    @Volatile var epoch = 0
+        private set
+    private val threadEpoch = ThreadLocal<Int?>()
+
+    /** Call at the start of background work that will write to the stores; [unbindThread] at its end. */
+    fun bindThread() { threadEpoch.set(epoch) }
+    fun unbindThread() { threadEpoch.remove() }
+
+    /** Runs [write] unless this thread began its work for an account that is no longer the active one. */
+    fun <T> guardedWrite(what: String, write: () -> T): T? = synchronized(swapLock) {
+        val bound = threadEpoch.get()
+        if (bound != null && bound != epoch) {
+            runCatching { Logger.e(Stores.appContext, "ACCOUNT", null, "a background change to $what was dropped: it began for an account that is no longer active") }
+            null
+        } else write()
+    }
 
     private val DATA_FILES = listOf(
         "items.json", "places.json", "shops.json", "cities.json", "chains.json", "products.json",
@@ -750,8 +814,36 @@ object Accounts {
      */
     internal fun swap(context: Context, previous: AccountsFile, next: AccountsFile, seedSettings: AppSettings?): Boolean {
         silence(context)
-        if (!AccountStore.save(context, next)) { rearm(context); return false }
         return runCatching {
+            // From here to the reload no background thread may write: the folder under the stores is changing.
+            synchronized(swapLock) {
+                if (!AccountStore.save(context, next)) { rearm(context); return false }
+                epoch++
+                swapFolders(context, next, seedSettings)
+            }
+            rearm(context)
+            LoginGate.setAsideEpoch.value = LoginGate.setAsideEpoch.value + 1     // nothing that was open survives
+            LoginGate.accountBoundary()
+            true
+        }.getOrElse { t ->
+            Logger.e(context, "ACCOUNT", t, "the switch failed after the swap; going back to the previous account")
+            runCatching {
+                synchronized(swapLock) {
+                    AccountStore.save(context, previous)
+                    epoch++
+                    swapFolders(context, previous, null)
+                }
+                rearm(context)
+                LoginGate.setAsideEpoch.value = LoginGate.setAsideEpoch.value + 1
+                LoginGate.accountBoundary()
+            }.onFailure { Logger.e(context, "ACCOUNT", it, "going back to the previous account failed too") }
+            false
+        }
+    }
+
+    /** The stores follow [file]: seed a first-time folder, point the login-check link at its owner, reload everything. */
+    private fun swapFolders(context: Context, file: AccountsFile, seedSettings: AppSettings?) {
+            val next = file
             val dir = dataDir(context)
             // A folder that is used for the first time starts with this phone's own preferences (appearance, gestures,
             // alert style) and no lists or records, instead of factory defaults.
@@ -763,22 +855,53 @@ object Accounts {
             LoginGate.restoreLink(context, target?.uid?.takeIf { target.linked }, target?.email)
             Stores.reloadAll()
             runCatching { UiStore.update { it.copy(openListId = null, buyNowShopId = null) } }
-            rearm(context)
-            LoginGate.setAsideEpoch.value = LoginGate.setAsideEpoch.value + 1     // nothing that was open survives
-            LoginGate.accountBoundary()
-            true
-        }.getOrElse { t ->
-            Logger.e(context, "ACCOUNT", t, "the switch failed after the swap; going back to the previous account")
-            runCatching {
-                AccountStore.save(context, previous)
-                val back = activeAccount(previous)
-                LoginGate.restoreLink(context, back?.uid?.takeIf { back.linked }, back?.email)
-                Stores.reloadAll()
-                rearm(context)
-                LoginGate.setAsideEpoch.value = LoginGate.setAsideEpoch.value + 1
-                LoginGate.accountBoundary()
-            }.onFailure { Logger.e(context, "ACCOUNT", it, "going back to the previous account failed too") }
-            false
+    }
+
+    // ---------------------------------------------------------------- back from a pause: the cloud first
+
+    @Volatile private var cloudReadFor: String? = null
+
+    /** Asked by the sync gate: true = this account must first read what other devices changed while it was paused. */
+    fun mustReadCloudFirst(uid: String?): Boolean = mustReadCloudFirst(state.value, uid)
+
+    /**
+     * An account that was paused held its records still while other devices went on changing them. Before anything
+     * is sent again, the account's records are read from the server and merged into the phone (the newer change wins
+     * per record, deletions included), and its settings win the first exchange — the same path a merge in the login
+     * check takes. Until that read succeeds nothing is uploaded; it is tried again every minute while it fails.
+     */
+    fun readCloudThenStart(context: Context, uid: String) {
+        val app = context.applicationContext
+        if (cloudReadFor == uid) return
+        cloudReadFor = uid
+        scope.launch {
+            var attempt = 0
+            try {
+                while (mustReadCloudFirst(uid) && SyncAuth.current() == uid) {
+                    val startedIn = epoch
+                    val records = LoginGate.readAccount(app, uid)
+                    if (epoch != startedIn || !mustReadCloudFirst(uid) || SyncAuth.current() != uid) return@launch   // switched away meanwhile
+                    if (records != null) {
+                        val merged = runCatching { SyncRepo.applyAccountRecords(app, records) }
+                            .onFailure { Logger.e(app, "ACCOUNT", it, "the account's records could not be merged after the switch back; nothing is uploaded") }
+                        if (merged.isSuccess) {
+                            val settingsFirst = records.settings?.let { settingsDocUsable(it.ver, it.json) } == true
+                            SyncRepo.primeFirstSync(settingsFirst)
+                            if (settingsFirst) LoginGate.expectAccountSettingsFirst(app, uid)
+                            if (!AccountStore.save(app, withCloudRead(state.value, uid)))
+                                Logger.e(app, "ACCOUNT", null, "the cloud read could not be recorded; it will be repeated at the next start")
+                            rearm(app)       // records that arrived may carry alarms of their own
+                            cloudReadFor = null
+                            Logger.e(app, "ACCOUNT", null, "read the account's cloud records after the switch back (${records.items.size} items, ${records.calls.size} calls); sync starts")
+                            if (!mustReadCloudFirst(uid)) runCatching { SyncRepo.startIfEnabled(app) }
+                            return@launch
+                        }
+                    }
+                    attempt++
+                    Logger.e(app, "ACCOUNT", null, "the account's cloud records could not be read after the switch back (try $attempt); nothing is uploaded, trying again")
+                    delay(60_000L)
+                }
+            } finally { if (cloudReadFor == uid) cloudReadFor = null }
         }
     }
 
@@ -833,7 +956,11 @@ object Accounts {
                 silentToken(app, a.email) { token ->
                     if (token == null) { firebaseSignOut(app); SyncAuth.uid.value = null }
                     else firebaseSignIn(app, token) { uid, _ ->
-                        if (uid == a.uid) { SyncAuth.uid.value = uid; runCatching { SyncRepo.startIfEnabled(app) } }
+                        if (uid == a.uid) {
+                            SyncAuth.uid.value = uid
+                            runCatching { SyncRepo.startIfEnabled(app) }
+                            runCatching { ShareStore.startIfSignedIn(app) }     // skipped at start-up while the session was another ID's
+                        }
                         else { firebaseSignOut(app); SyncAuth.uid.value = null }
                     }
                 }
@@ -846,6 +973,7 @@ object Accounts {
     internal fun resetForTest(context: Context) {
         AccountStore.resetForTest(context)
         busy.value = false; notice.value = null; missed.value = null; needsChooser.value = null
+        cloudReadFor = null; threadEpoch.remove()
         firebaseSignIn = ::realFirebaseSignIn
         silentToken = ::realSilentToken
         firebaseSignOut = { }

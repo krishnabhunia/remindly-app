@@ -216,6 +216,49 @@ class V224AccountsTest {
         assertEquals("Missed while away · Work", missedTitle("Work"))
     }
 
+    // ---------------------------------------------------------------- back from a pause: read the cloud first
+
+    @Test fun aLinkedAccountThatIsPaused_mustReadItsCloudRecordsBeforeItSendsAgain() {
+        val paused = withActive(two(), "uid-second", 5L)
+        assertTrue(findAccount(paused, "uid-first")!!.needsCloudRead)
+        assertFalse("the one switched to was not paused by this switch", findAccount(paused, "uid-second")!!.needsCloudRead)
+        val back = withActive(paused, "uid-first", 9L)
+        assertTrue(mustReadCloudFirst(back, "uid-first"))
+        assertFalse("only the active account is asked", mustReadCloudFirst(back, "uid-second"))
+        assertFalse(mustReadCloudFirst(withCloudRead(back, "uid-first"), "uid-first"))
+        assertFalse(mustReadCloudFirst(back, null))
+    }
+
+    @Test fun anAccountThatWasNeverLinked_hasNothingInTheCloudToRead() {
+        val added = withAccountAdded(upgradeAccounts("uid-first", "first.id@gmail.com"), "uid-second", "second.id@gmail.com").first
+        val onSecond = withActive(added, "uid-second", 1L)
+        val away = withActive(onSecond, "uid-first", 2L)
+        assertFalse("its first sign-in goes through the login check instead", findAccount(away, "uid-second")!!.needsCloudRead)
+    }
+
+    // ---------------------------------------------------------------- daily backups per account
+
+    @Test fun dailyBackups_keepTheirOldNameForThePhonesOwnFolder_andCarryATagForAnAddedAccount() {
+        assertEquals("remindly-data-20261202.json", dailyBackupName("", "20261202"))
+        assertEquals("remindly-data-acc-uidsecon-20261202.json", dailyBackupName("accounts/uid-second", "20261202"))
+        assertNotEquals(dailyBackupName("", "20261202"), dailyBackupName("accounts/uid-second", "20261202"))
+        assertNotEquals(dailyBackupName("accounts/uid-second", "20261202"), dailyBackupName("accounts/uid-third", "20261202"))
+    }
+
+    @Test fun cleanUp_countsOnlyTheAccountsOwnDailyBackups() {
+        val root = "remindly-data-20261202.json"
+        val second = "remindly-data-acc-uidsecon-20261202.json"
+        val third = "remindly-data-acc-uidthird-20261202.json"
+        assertTrue(isDailyBackupOf(root, ""))
+        assertFalse("another account's copy is never counted, so never deleted", isDailyBackupOf(second, ""))
+        assertTrue(isDailyBackupOf(second, "accounts/uid-second"))
+        assertFalse(isDailyBackupOf(root, "accounts/uid-second"))
+        assertFalse(isDailyBackupOf(third, "accounts/uid-second"))
+        // Named backups ("pre-cloud-sync-…", "set-aside-…") are nobody's daily copy.
+        assertFalse(isDailyBackupOf("pre-cloud-sync-20261202-101500.json", ""))
+        assertFalse(isDailyBackupOf("remindly-data-20261202.json.bak", ""))
+    }
+
     // ---------------------------------------------------------------- recovery never guesses who owns a folder
 
     @Test fun recovery_takesOwnersFromTheFolders_andUsesTheLinkOnlyToPickTheActiveOne() {

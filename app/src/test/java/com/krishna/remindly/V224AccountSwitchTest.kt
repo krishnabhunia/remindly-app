@@ -58,6 +58,8 @@ class V224AccountSwitchTest {
         Accounts.googleSignOut = { }
         // Every new Google ID is a new account with nothing in the cloud: the login check links it by itself (case A).
         LoginGate.probe = { _, _ -> CloudProbe(CloudArea.EMPTY) }
+        // …and what an account holds in the cloud when it is read after a pause: nothing, unless a test says otherwise.
+        LoginGate.readAccount = { _, _ -> AccountRecords() }
         // The phone as 2.22 left it: linked to the first ID, signed in, sync on, one task ringing in an hour.
         Accounts.init(context)
         Stores.reloadAll()
@@ -146,6 +148,100 @@ class V224AccountSwitchTest {
         assertFalse("a paused account's call reminder stays silent", recur in codes())
         Accounts.switchTo(context, "uid-first")
         assertTrue("and rings again after switching back", recur in codes())
+    }
+
+    // ---------------------------------------------------------------- back from a pause: the cloud first
+
+    /**
+     * Review finding (PR #37, P1): while Personal was paused, another device changed its task. Switching back sent
+     * the phone's stale copy first and undid that change. Now the account's records are read and merged first.
+     */
+    @Test fun switchingBack_readsTheCloudFirst_soAChangeMadeOnAnotherDeviceIsNotUndone() {
+        addSecond()
+        assertTrue("a paused linked account is marked: read the cloud before sending", findAccount(Accounts.state.value, "uid-first")!!.needsCloudRead)
+        // On the PC, "Pay rent" was ticked off while this phone was on Work.
+        val paidElsewhere = Item(id = 41, tab = Tab.TASKS, title = "Pay rent", done = true, doneAt = System.currentTimeMillis(),
+            dueAt = System.currentTimeMillis() + 3_600_000L, updatedAt = System.currentTimeMillis() + 60_000L)
+        val cloud = kotlinx.coroutines.CompletableDeferred<AccountRecords?>()
+        LoginGate.readAccount = { _, uid -> if (uid == "uid-first") cloud.await() else AccountRecords() }
+
+        val startsBefore = SyncRepo.gatesPassed
+
+        Accounts.switchTo(context, "uid-first")
+
+        assertEquals("uid-first", Accounts.state.value.active)
+        assertEquals("sync is held at the gate while the cloud is still being read: nothing is attached or sent", startsBefore, SyncRepo.gatesPassed)
+        assertFalse("the phone still shows its old copy", ItemStore.get(41)!!.done)
+
+        cloud.complete(AccountRecords(items = listOf(RemoteDoc(gson.toJson(paidElsewhere), SyncRepo.SYNC_SCHEMA))))
+
+        assertTrue("the change from the other device is on the phone before anything is sent", ItemStore.get(41)!!.done)
+        assertFalse(findAccount(Accounts.state.value, "uid-first")!!.needsCloudRead)
+        assertEquals("and only now sync may start", startsBefore + 1, SyncRepo.gatesPassed)
+    }
+
+    @Test fun switchingBack_whileTheCloudCannotBeRead_sendsNothing() {
+        addSecond()
+        LoginGate.readAccount = { _, uid -> if (uid == "uid-first") null else AccountRecords() }
+        val startsBefore = SyncRepo.gatesPassed
+        Accounts.switchTo(context, "uid-first")
+        assertEquals("the switch itself happened: the phone shows Personal", listOf("Pay rent"), titles())
+        assertTrue("its reminders ring", dueCode(41) in codes())
+        assertEquals("but sync stays held at the gate until the account's records have been read", startsBefore, SyncRepo.gatesPassed)
+        assertTrue(findAccount(Accounts.state.value, "uid-first")!!.needsCloudRead)
+        // Asking again (app start, the Cloud sync switch) does not get past the gate either.
+        SyncRepo.startIfEnabled(context)
+        assertEquals(startsBefore, SyncRepo.gatesPassed)
+    }
+
+    @Test fun anAccountThatWasNeverPaused_startsSyncAsBefore() {
+        // Negative control for the two tests above: the gate is only for an account that comes back from a pause.
+        assertFalse(findAccount(Accounts.state.value, "uid-first")!!.needsCloudRead)
+        val startsBefore = SyncRepo.gatesPassed
+        SyncRepo.startIfEnabled(context)
+        assertEquals(startsBefore + 1, SyncRepo.gatesPassed)
+    }
+
+    // ---------------------------------------------------------------- background work across a switch
+
+    /**
+     * Review finding (PR #37, P1): the call-log scan looks contacts up on its own thread and then saves the call
+     * reminder it started with. If the account was switched meanwhile, Personal's reminder landed in Work's folder.
+     */
+    @Test fun aBackgroundChangeThatBeganForPersonal_isNotSavedIntoWork() {
+        val call = CallReminder(id = 42, number = "+91 98300 12345", name = "Asha", source = CallSource.MANUAL)
+        CallStore.upsert(call)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val switched = java.util.concurrent.CountDownLatch(1)
+        val worker = Thread {
+            Accounts.bindThread()                       // the scan starts while Personal is active…
+            try {
+                started.countDown()
+                switched.await()                        // …is still looking a contact up when the account changes…
+                CallStore.upsert(call.copy(firstName = "Asha", lastName = "Rao"))    // …and then saves what it began with
+            } finally { Accounts.unbindThread() }
+        }
+        worker.start(); started.await()
+
+        addSecond()
+        switched.countDown(); worker.join()
+
+        assertTrue("Work has no call reminder of Personal", CallStore.calls.value.isEmpty())
+        assertFalse(File(context.filesDir, "accounts/uid-second/calls.json").let { it.exists() && it.readText().contains("98300") })
+        Accounts.switchTo(context, "uid-first")
+        assertNull("and Personal's own reminder was not changed by the late write", CallStore.get(42)!!.firstName)
+    }
+
+    @Test fun aBackgroundChange_withNoSwitchInBetween_isSaved() {
+        // Negative control: the guard only drops writes that crossed a switch.
+        val call = CallReminder(id = 42, number = "+91 98300 12345", name = "Asha", source = CallSource.MANUAL)
+        CallStore.upsert(call)
+        val worker = Thread {
+            Accounts.bindThread()
+            try { CallStore.upsert(call.copy(firstName = "Asha")) } finally { Accounts.unbindThread() }
+        }
+        worker.start(); worker.join()
+        assertEquals("Asha", CallStore.get(42)!!.firstName)
     }
 
     // ---------------------------------------------------------------- two IDs never mix

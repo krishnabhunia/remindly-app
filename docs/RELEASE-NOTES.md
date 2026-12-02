@@ -5,6 +5,7 @@
 - **New — Saved Google IDs (Android):** the phone remembers up to five Google IDs and keeps each one's data in its own folder. One ID is active at a time.
 - **New — Switch account:** ☰ → ACCOUNT opens the Switch account sheet. The first switches ask for confirmation until you tick "Do not ask again". After a switch one line says "Now on Work · second.id@gmail.com".
 - **New — Add Google ID:** opens Google's own account chooser, then the login check of 2.22 (a new account starts fresh, an existing one downloads). A new account starts with this phone's own preferences and no lists.
+- **New — Switching back reads the cloud first:** changes made to that account on another device while it was paused are merged into the phone before the phone sends anything, so they are not overwritten.
 - **New — Missed while away:** switching back to an account lists the reminders that came due while it was paused.
 - **New — Settings → Google Account:** lists the saved IDs with Switch, Rename and "Remove from this phone" (a backup copy is kept first), and "Add another Google ID".
 - **Changed — Android:** with two or more saved IDs, only the active ID's reminders, shop arrivals and call reminders ring. A paused ID's reminders stay silent until you switch back.
@@ -15,7 +16,7 @@
 - **Unchanged:** Personal PIN, permissions and update settings stay per phone, not per account. Windows and macOS are not changed.
 - **Limitation:** switching back is silent only if Google allows it; if Google refuses, its account chooser opens (one extra tap). Calendar events Remindly wrote for a paused ID stay in the calendar. Daily backups cover the active ID only.
 - **Alternative without the switcher:** a second, fully separate Remindly in Samsung Secure Folder still works; then both IDs ring at the same time.
-- **Verification:** the rules and the switch are covered by 52 automated tests with negative controls (after switching to Work no alarm of Personal is scheduled; after switching back every alarm is scheduled again; a failed step changes nothing). Real sign-ins with two Google IDs, the silent switch back, notifications and a restart of the phone are device checks (DEVICE-CHECKLIST section AS).
+- **Verification:** the rules and the switch are covered by 61 automated tests with negative controls (after switching to Work no alarm of Personal is scheduled; after switching back every alarm is scheduled again; a failed step changes nothing). Real sign-ins with two Google IDs, the silent switch back, notifications and a restart of the phone are device checks (DEVICE-CHECKLIST section AS).
 
 Implementation: [Issue #36](https://github.com/krishnabhunia/remindly-app/issues/36) · design `docs/design/remindly-2.21.0.D4-design.html`.
 

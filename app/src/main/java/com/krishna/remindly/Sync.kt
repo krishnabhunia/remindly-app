@@ -88,6 +88,12 @@ object SyncRepo {
     @Volatile private var running = false
     /** v2.22: read by the login-check tests — true only while listeners are attached. */
     internal val isRunning: Boolean get() = running
+    /**
+     * Read by tests (a unit test has no Firestore, so listeners never attach there): how often a start got past
+     * every gate — the login-check link and the cloud read after a pause — to the point of attaching.
+     */
+    @Volatile internal var gatesPassed = 0
+        private set
     @Volatile private var observersStarted = false
 
     // Echo suppression: id -> updatedAt last written by us OR applied from remote, so the local
@@ -249,9 +255,19 @@ object SyncRepo {
                 .onFailure { Logger.e(context, "LOGIN", it, "the account check could not start; sync stays off") }
             return
         }
+        // Account switcher (design D4, review fix): an account that was paused reads what other devices changed
+        // meanwhile and merges it into the phone before the phone's records are offered again. Until then nothing
+        // is attached or uploaded; the read starts sync itself when it is done.
+        if (runCatching { Accounts.mustReadCloudFirst(uid) }.getOrDefault(false)) {
+            stop()
+            runCatching { Accounts.readCloudThenStart(context, uid) }
+                .onFailure { Logger.e(context, "ACCOUNT", it, "the cloud read after the switch back could not start; sync stays off") }
+            return
+        }
         // A different Google ID than the one the listeners belong to: detach before anything else.
         if (running && runningUid != uid) stop()
         if (running) return
+        gatesPassed++
         running = true
         runningUid = uid
         val newAccount = lastUid != null && lastUid != uid
@@ -297,7 +313,7 @@ object SyncRepo {
 
     /** Tests only: what a new app process starts with (nothing remembered in memory). */
     internal fun forgetProcessStateForTest() {
-        stop(); remoteWinsFirst = false; seenSettings = -1L; lastUid = null
+        stop(); remoteWinsFirst = false; seenSettings = -1L; lastUid = null; gatesPassed = 0
         seenItems.clear(); seenCalls.clear(); seenPlaces.clear(); seenShops.clear()
     }
 

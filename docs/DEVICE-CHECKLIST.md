@@ -184,7 +184,7 @@ X10 ☐ ⚑ Notifications denied (from X2): set a 1-minute Alarm item. Record wh
 ## AS. ANDROID ACCOUNT SWITCHER (2.24.0, issue #36) — one phone, TWO Google IDs: "first" and "second"
 
 Automated: the rules, the switch order, alarms cancelled and armed again, the upload gate during a switch, the cap,
-sign out, remove, Missed while away, the catch-up after switching back (52 tests with negative controls). NOT automated: everything below — nobody has
+sign out, remove, Missed while away, the catch-up after switching back (61 tests with negative controls). NOT automated: everything below — nobody has
 used this on a real phone yet. Persistence: act → verify → close + reopen → verify → reboot → verify.
 
 UPGRADE
@@ -212,6 +212,11 @@ AS9 ☐ After AS5 + AS8: EXPECT the sheet "Missed while away · <first>" listing
 AS10 ☐ Tick "Do not ask again" once, switch twice. EXPECT: no confirmation the second time, also after a reboot.
 AS11 ☐ Close + reopen, then reboot, on each account. EXPECT: the active account is the one left active; its
       reminders ring; no login-check sheet; Cloud sync status healthy.
+AS22 ☐ ⚑ While the phone is on "second": on Windows signed in as "first" tick a task off and rename another.
+      Switch the phone back to "first". EXPECT: the tick and the new name are on the phone and stay; Windows
+      still shows them (the phone did not send its old copies).
+AS23 ☐ Same as AS22 but switch back in aeroplane mode. EXPECT: the phone shows its own older copy and sends
+      nothing; after the connection is back (within about a minute) the changes from Windows appear.
 AS12 ☐ Edit a task on "second" on this phone; check Remindly for Windows signed in as "second" shows it, and
       Windows signed in as "first" does NOT.
 
