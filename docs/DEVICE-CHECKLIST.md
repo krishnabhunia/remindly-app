@@ -181,6 +181,56 @@ X10 ☐ ⚑ Notifications denied (from X2): set a 1-minute Alarm item. Record wh
       sound yes/no, card yes/no. (Android normally hides the full-screen card when notifications are
       off. The permission text says "alarms may still sound" — confirm or correct it.)
 
+## AS. ANDROID ACCOUNT SWITCHER (2.24.0, issue #36) — one phone, TWO Google IDs: "first" and "second"
+
+Automated: the rules, the switch order, alarms cancelled and armed again, the upload gate during a switch, the cap,
+sign out, remove, Missed while away (40 tests with negative controls). NOT automated: everything below — nobody has
+used this on a real phone yet. Persistence: act → verify → close + reopen → verify → reboot → verify.
+
+UPGRADE
+AS1 ☐ Update over 2.22/2.23 while signed in as "first" with Cloud sync on. EXPECT: everything as before, no
+      question; ☰ shows ACCOUNT "<name> · <first>"; Settings → Google Account lists one ID, "✓ Active".
+AS2 ☐ Same on a phone that was never signed in. EXPECT: ☰ shows "This phone · No account"; data unchanged.
+AS3 ☐ After AS1: set a task to ring in 3 minutes, close the app. EXPECT: it rings as before.
+
+ADD A SECOND ID
+AS4 ☐ ☰ → ACCOUNT → Add Google ID → choose "second" in Google's chooser. EXPECT: the login check (new: "Starting
+      fresh"; existing: downloads), then "Now on <name> · <second>"; lists show "second"'s data only; a colour
+      strip along the top; 25% clear space under the sheet buttons.
+AS5 ☐ ⚑ ALARMS: before AS4 set a task of "first" to ring in 5 minutes. After AS4 wait. EXPECT: it does NOT ring.
+      Reboot and wait again: still silent. Drive past a geofenced shop of "first": no arrival alert.
+AS6 ☐ In "second" set a task to ring in 3 minutes. EXPECT: it rings; the notification header reads
+      "Remindly · <second's name>".
+AS7 ☐ Appearance in "second" right after AS4: EXPECT the same density, gestures and alert style as before, and
+      none of "first"'s lists or groups.
+
+SWITCH BACK
+AS8 ☐ ☰ → ACCOUNT → Switch on "first". EXPECT: "Switch to <first>?" with the text about silent reminders and
+      "Do not ask again"; Switch. EXPECT: NO Google chooser (⚑ unverified: if it appears, pick "first" — one
+      extra tap), "Now on <first>", "first"'s data back.
+AS9 ☐ After AS5 + AS8: EXPECT the sheet "Missed while away · <first>" listing the task that came due.
+AS10 ☐ Tick "Do not ask again" once, switch twice. EXPECT: no confirmation the second time, also after a reboot.
+AS11 ☐ Close + reopen, then reboot, on each account. EXPECT: the active account is the one left active; its
+      reminders ring; no login-check sheet; Cloud sync status healthy.
+AS12 ☐ Edit a task on "second" on this phone; check Remindly for Windows signed in as "second" shows it, and
+      Windows signed in as "first" does NOT.
+
+SETTINGS → GOOGLE ACCOUNT
+AS13 ☐ ⋮ → Rename on a saved ID: the drawer, the sheet and notifications follow.
+AS14 ☐ ⋮ → Remove from this phone on the paused ID: confirm. EXPECT: it leaves the list; Settings → Backup &
+      Restore shows a set-aside copy named after it; its cloud data is untouched (check on Windows).
+AS15 ☐ Sign out of <active>. EXPECT: the question about silent reminders; then "This phone · No account", empty
+      lists, the ID still listed. Sign in with the same ID: its data is back, no question.
+AS16 ☐ Add IDs until 5 of 5 (if you have them). EXPECT: a sixth is refused with "5 of 5 Google IDs are saved".
+
+FAILURE PATHS
+AS17 ☐ Aeroplane mode, then Switch. EXPECT: "Could not switch … Nothing was changed"; the current account's data
+      and reminders are untouched.
+AS18 ☐ Add Google ID, then press Back in Google's chooser. EXPECT: nothing changed; Settings → Google Account
+      still shows the active ID.
+AS19 ☐ Forgot-PIN → Reset via Google still works on each account.
+AS20 ☐ Today widget and the home-screen widget show the active account's items after a switch.
+
 ## PF. WINDOWS PROFILES (2.23.0, issue #34) — one PC, TWO Google IDs: "first" and "second"
 
 Automated: the profile list, the cap, locks, folders, the one-ID rule, the reopen plan (Core tests with negative

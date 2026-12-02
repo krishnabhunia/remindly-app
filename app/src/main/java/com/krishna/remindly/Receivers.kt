@@ -33,6 +33,7 @@ object Alerts {
             )
             val title = ItemStore.get(itemId)?.title ?: "Reminder"
             val n = NotificationCompat.Builder(context, CH_URGENT)
+                .setSubText(notificationAccountLabel(Accounts.state.value))   // design D4: "Remindly · Work" while more than one ID is saved
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
                 .setContentTitle(title)
                 .setContentText("Due now" + (if (kind.isNotBlank()) " · $kind" else ""))
@@ -128,6 +129,7 @@ object Alerts {
         context: Context, channel: String, title: String, contentText: String, bigBody: String,
         contentPi: PendingIntent, dismissPi: PendingIntent, donePi: PendingIntent
     ): android.app.Notification = NotificationCompat.Builder(context, channel)
+        .setSubText(notificationAccountLabel(Accounts.state.value))   // design D4: "Remindly · Work" while more than one ID is saved
         .setSmallIcon(android.R.drawable.ic_popup_reminder)
         .setContentTitle(title)
         .setContentText(contentText)
@@ -176,6 +178,7 @@ object Alerts {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val b = NotificationCompat.Builder(context, CH_REMIND)
+            .setSubText(notificationAccountLabel(Accounts.state.value))   // design D4
             .setSmallIcon(android.R.drawable.sym_call_missed)
             .setContentTitle("Call " + r.display)
             .setContentText(r.company ?: r.number)
@@ -309,6 +312,7 @@ object Alerts {
             }
         }
         val notif = NotificationCompat.Builder(context, CH_REMIND)
+            .setSubText(notificationAccountLabel(Accounts.state.value))   // design D4
             .setSmallIcon(android.R.drawable.ic_menu_myplaces)
             .setContentTitle("Shopping reminder · $sourceLabel")
             .setContentText("${pending.size} item${if (pending.size > 1) "s" else ""} on your list")

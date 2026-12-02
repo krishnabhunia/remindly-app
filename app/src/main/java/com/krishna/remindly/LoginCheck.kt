@@ -355,6 +355,27 @@ object LoginGate {
             }.commit()
         }.onFailure { Logger.e(context, "LOGIN", it, "account link could not be saved; sync stays off") }
         if (!uid.isNullOrEmpty()) waiting.value = false
+        // Account switcher (design D4): the data on screen now belongs to this ID; remember it as a saved account.
+        if (!uid.isNullOrEmpty()) runCatching { Accounts.onLinked(context.applicationContext, uid, email) }
+            .onFailure { Logger.e(context, "ACCOUNT", it, "the linked Google ID could not be saved as an account") }
+    }
+
+    /**
+     * Account switcher (design D4): the active folder changed, so the link follows it — the data now on screen
+     * belongs to [uid] (null = to no Google ID yet). Unlike [link] this is not a login-check result: it records
+     * no account and leaves a pending wait for that ID's settings alone.
+     */
+    fun restoreLink(context: Context, uid: String?, email: String?) {
+        runCatching {
+            prefs(context).edit().apply {
+                if (uid.isNullOrEmpty()) { remove(K_UID); remove(K_EMAIL) } else { putString(K_UID, uid); putString(K_EMAIL, email ?: "") }
+                putBoolean(K_CHECKED, true)
+            }.commit()
+        }.onFailure { Logger.e(context, "ACCOUNT", it, "the account link could not follow the switch; sync stays off") }
+        withdrawQuestion()
+        pending.value = null
+        waiting.value = false
+        autoCheckedFor = null
     }
 
     private fun currentUid(): String? = SyncAuth.current()
@@ -644,7 +665,9 @@ object LoginGate {
     fun signOut(context: Context) {
         withdrawQuestion()
         pending.value = null
-        runCatching { SyncAuth.signOut(context); GoogleSync.signOut(context) }
+        // Account switcher (design D4): signing out leaves the account's folder; an ID that never got past this
+        // check holds nothing and is not kept.
+        runCatching { Accounts.signOutActive(context) }
             .onFailure { Logger.e(context, "LOGIN", it, "sign-out after a failed check failed") }
         waiting.value = false
         autoCheckedFor = null

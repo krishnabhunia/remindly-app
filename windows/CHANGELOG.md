@@ -4,6 +4,12 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
+## 2.24.0 — Android account switcher; no change on Windows (02-Dec-2026)
+
+### Good to know
+- This version adds the account switcher to the Android app (up to five Google IDs on one phone, one active at a time).
+- Nothing changed in Remindly for Windows. Profiles (one window per Google ID) arrived in 2.23.0.
+
 ## 2.23.0 — Profiles: one window per Google ID (02-Dec-2026)
 
 ### New

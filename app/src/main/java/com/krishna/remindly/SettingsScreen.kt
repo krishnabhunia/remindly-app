@@ -177,7 +177,9 @@ fun SettingsScreen(filterKey: String? = null, embedded: Boolean = false) {
             googleEmail = acct.email
             googleMsg = "Signed in as ${acct.email}"
             // v1.35: also establish a Firebase Auth session so cloud sync can attach to /users/{uid}.
-            SyncAuth.linkFromGoogle(context)
+            // Account switcher (design D4): the ID that signed in decides — the active account is refreshed, a saved
+            // one is switched to, a new one gets its own folder (or takes this phone's unlinked data through the login check).
+            Accounts.onGoogleSignedIn(context, acct.email, acct.idToken)
             if (resetAfterSignIn) { resetAfterSignIn = false; pinResetOpen = true }
         } catch (e: ApiException) {
             googleMsg = when (e.statusCode) {
@@ -1841,6 +1843,7 @@ fun SettingsScreen(filterKey: String? = null, embedded: Boolean = false) {
                         "One-time setup needed first: follow GOOGLE-SETUP.md (free, ~10 minutes). Until then sign-in will refuse politely.",
                         style = MaterialTheme.typography.labelSmall, color = InkHint
                     )
+                    AccountSettingsRows()   // design D4: IDs saved on this phone stay listed while signed out
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.AccountCircle, null, tint = SettingsAccent)
@@ -1862,16 +1865,31 @@ fun SettingsScreen(filterKey: String? = null, embedded: Boolean = false) {
                         } else SyncRepo.stop()
                     }
                     LoginLinkRows()   // v2.22: whose data this phone holds; "Check this account" while sync waits
+                    AccountSettingsRows()   // design D4: the saved Google IDs, Switch, Rename, Remove, Add another
                     Text(
                         "For a manual offline copy, use Backup & Restore below (export/import a file).",
                         style = MaterialTheme.typography.labelSmall, color = InkHint
                     )
-                    TextButton(onClick = {
-                        SyncAuth.signOut(context)
-                        GoogleSync.signOut(context)
-                        googleEmail = null
-                        googleMsg = "Signed out."
-                    }) { Text("Sign out", color = OverdueRed, fontWeight = FontWeight.Bold) }
+                    // Design D4: "Sign out of <name>". The account's data stays in its own folder on the phone and
+                    // leaves the screen, so its reminders stay silent until it is switched back to. Asked first.
+                    val signOutName = activeAccount(Accounts.state.collectAsState().value)?.name
+                    var confirmSignOut by remember { mutableStateOf(false) }
+                    TextButton(onClick = { if (signOutName != null) confirmSignOut = true else {
+                        if (Accounts.signOutActive(context)) { googleEmail = null; googleMsg = "Signed out." }
+                    } }) { Text(if (signOutName != null) "Sign out of $signOutName" else "Sign out", color = OverdueRed, fontWeight = FontWeight.Bold) }
+                    if (confirmSignOut) AlertDialog(
+                        onDismissRequest = { confirmSignOut = false },
+                        title = { Text("Sign out of $signOutName?") },
+                        text = { Text("Its tasks, lists and calls stay saved on this phone but leave the screen, and its reminders, " +
+                            "shop arrivals and call reminders stay silent until you switch back to it (☰ → Account).") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmSignOut = false
+                                if (Accounts.signOutActive(context)) { googleEmail = null; googleMsg = "Signed out." }
+                            }) { Text("Sign out", color = OverdueRed, fontWeight = FontWeight.Bold) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } }
+                    )
                 }
                 googleMsg?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall,

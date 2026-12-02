@@ -240,6 +240,54 @@ KNOWN LIMITS (not fixed here)
 4. `Remindly.exe --exit` closes the profiles on the list and those whose folders exist. A profile started with another `--data-dir` (tests only) is found by Setup through its process and ended by force.
 5. Not verified on a real PC: two real Google sign-ins, the tray icons and their colour dots, the taskbar, an update with two profiles open, a restart of Windows, the desktop shortcut, how the top bar looks with the chip in each design. CI ran the code paths; nobody has looked at the screens. DEVICE-CHECKLIST section PF.
 
+## Approved request — Android account switcher: up to five Google IDs on one phone (2 December 2026, unreleased PR, issue #36)
+
+Krishna (30-Nov-2026): "For Android I understand that multiple app can't be open, we need to change the login… tell me if anything can also be done for Android app?" Design D4 answered with two parts: Samsung Secure Folder today (no code) and an in-app account switcher. Approved decisions: 6a (Secure Folder now + the switcher), 17a (the phone remembers 5 IDs), 18a (confirm a switch until "Do not ask again" is ticked), 19a ("Missed while away" on switching back), 20a (its own PR), 21a (the flagged behaviour changes). Build trigger 2-Dec-2026: "all designs approve, can you implement everything". This PR is built on top of the Windows profiles PR (#35) and must be merged after it; version automatic from the PR title (feature).
+
+WHY IT WAS NOT POSSIBLE BEFORE (read in 2.22.0): every store read one fixed file in the app's files folder (`File(filesDir, "items.json")` …), Firebase holds one signed-in user, and since 2.22 a second Google ID on the same data stopped at the login check ("this phone's data belongs to …").
+
+THE RULES: `files/accounts.json` lists the saved Google IDs (at most 5), which one is active, and the folder of each. The data that was on the phone stays in the app's files folder and is recorded as belonging to the ID the phone was linked to (or to "This phone, no account"); only IDs added later get `files/accounts/<uid>/`. Every store reads `Stores.dataDir`, the active folder. One ID is active; a switch runs PAUSE (sync stops) → SIGN_IN (Firebase as the other ID; if it fails nothing has changed) → SILENCE (every alarm of the records on screen is cancelled) → SWAP (accounts.json, the login-check link, every store reloads) → REARM (alarms, call reminders, geofences, widgets) → SYNC.
+
+| SrNo. | What was built | Files |
+|---|---|---|
+| 1 | Rules with no Android in them: saved list, cap, folders, names, colours, linked, switch order, Missed while away | new `app/.../Accounts.kt` |
+| 2 | `accounts.json` (temp file + rename; damaged file kept aside) | `Accounts.kt` (`AccountStore`) |
+| 3 | The engine: sign-in router, switch, sign out, remove (backup first), rename, session check at app start | `Accounts.kt` (`Accounts`) |
+| 4 | Every store reads the active folder; `Stores.reloadAll()` | `Stores.kt`, `Calls.kt` |
+| 5 | The login-check link follows the active folder; a linked ID is saved as an account; sheet G's "Sign out" goes through the switcher | `LoginCheck.kt` |
+| 6 | App start: Firebase may only be signed in as the active account | `RemindlyApp.kt` |
+| 7 | ACCOUNT block in the ☰ drawer, colour strip, the host for the sheets | `MainActivity.kt`, new `AccountsUi.kt` |
+| 8 | Switch account sheet, confirmation with "Do not ask again", Missed while away (house `EditorSheet`: 25% clearance, one row of equal-width buttons) | `AccountsUi.kt` |
+| 9 | Settings → Google Account: saved IDs, Switch, ⋮ Rename / Remove from this phone, Add another, "Sign out of <name>" with a confirmation | `SettingsScreen.kt`, `AccountsUi.kt` |
+| 10 | Notifications name the account while more than one ID is saved | `Receivers.kt`, `AlarmService.kt` |
+
+⚑ BEHAVIOUR CHANGES (1 to 5 announced in the design and approved as 21a; 6 to 10 were found while building and are stated here before any release):
+1. With two or more saved IDs, only the active ID's reminders, shop arrivals and call reminders ring.
+2. Sign out becomes "Sign out of <name>". That ID's data stays in its own folder on the phone instead of staying on screen.
+3. A colour identifies the account while more than one ID is saved (built as a strip along the top; see As built). With one ID nothing changes.
+4. Personal PIN, permissions and update settings stay per phone, not per account.
+5. Global only, no per-tab setting: the account applies to the whole app.
+6. ⚑ Also with ONE saved ID: after "Sign out of <name>" that ID's reminders stay silent until it is switched back to (before, a signed-out phone kept its data on screen and kept ringing). The sign-out now asks first and says so.
+7. Signing in to a Google ID that is not the active one never opens the login-check question F ("this phone's data belongs to …") any more: a new ID gets its own folder, a saved ID is switched to.
+8. The ☰ drawer always shows the ACCOUNT block, also when no ID is signed in ("This phone · No account").
+9. A newly added ID starts with this phone's own preferences (appearance, gestures, alert style) and Cloud sync on, and with none of the previous ID's lists or groups.
+10. A switch closes every open editor, dialog and Undo, cancels showing notifications and stops a ringing alarm of the account that is left.
+
+THREE COMPANIONS
+- Exception handling: a switch is all or nothing. A failed Google or Firebase sign-in changes nothing and sync of the current ID resumes. If `accounts.json` cannot be saved, the alarms that were just cancelled are armed again and the phone stays on the previous ID. If anything fails after the swap, the previous folder, link and alarms are put back. Each case says so in one line. A damaged `accounts.json` is kept as `accounts.json.broken-<time>` and the phone goes on showing the data it is linked to. A remove stops when the backup copy cannot be written.
+- Logging: `Logger.e` with tag ACCOUNT on every failed step of a switch, a refused silent sign-in, a refused sixth ID, a session of another ID found at app start, a failed save of `accounts.json`, a failed backup before a removal.
+- Tests: `V224AccountsTest` (22, rules) and `V224AccountSwitchTest` (18, the engine against the real stores and the shadowed AlarmManager); 751 Android tests in total, all passing. End-state tests in the words of the design: "after switching to Work, no alarm of Personal is scheduled" and "after switching back, every alarm of Personal is scheduled again". Negative controls, each run by breaking the code: no silence step (4 tests fail), the link does not follow the switch (2), one folder for all accounts (7), no re-arm (4). Device checklist: section AS.
+
+AS BUILT, DIFFERENT FROM THE DRAWING: listed in section 5 of `docs/design/remindly-2.21.0.D4-design.html`. The main one: the existing data is NOT moved into `accounts/<uid>/` on upgrade; it stays where it is and `accounts.json` records its owner, so an upgrade cannot lose or misplace a file.
+
+KNOWN LIMITS (not fixed here)
+1. Not verified on a phone: two real Google sign-ins, the silent switch back (`silentSignIn` with the saved ID; if Google refuses, its chooser opens), the look of the drawer, sheets, strip and notifications, alarms after a switch followed by a restart of the phone, geofences after a switch. DEVICE-CHECKLIST section AS.
+2. Calendar events Remindly wrote into the phone's calendar for a paused ID stay there; the calendar app may still remind about them.
+3. Daily automatic backups and Backup & Restore cover the active ID only.
+4. The call-log scan creates missed-call reminders in whichever ID is active when the scan runs.
+5. After a failed login check of a newly added ID, "Sign out" lands on "This phone · No account", not on the previous ID; switch back from ☰ → ACCOUNT.
+6. List sharing (shared lists) restarts for the active ID; shares of a paused ID are not shown until it is active again.
+
 ## NOTE — clock drift in old dates (recorded 08-Aug-2026, Krishna's decision: leave dates, add this note)
 Entries logged before v1.83 carry dates up to 17-Aug-2026 because an earlier session ran on a
 drifted clock. The ORDER of entries is authoritative; the calendar dates before v1.83 are not.

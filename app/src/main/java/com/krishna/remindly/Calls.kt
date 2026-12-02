@@ -26,7 +26,7 @@ import java.io.File
 
 object CallStore {
     val calls = MutableStateFlow<List<CallReminder>>(emptyList())
-    private val file get() = File(Stores.appContext.filesDir, "calls.json")
+    private val file get() = File(Stores.dataDir, "calls.json")
 
     fun load() {
         calls.value = runCatching {

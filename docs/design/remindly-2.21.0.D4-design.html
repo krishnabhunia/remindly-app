@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remindly 2.21.0 · D4 · Android account switcher</title>
+<style>
+:root{
+  --ink:#14161B; --ink2:#444A57; --ink3:#5F6673; --line:#1A1A1A; --soft:#D9DCE3;
+  --page:#F4F5F8; --card:#FFFFFF;
+  --blue:#1A3E8C; --blue-t:#E6ECF8; --red:#C00000; --red-t:#FBEAEA;
+  --indigo:#4F46E5; --indigo-t:#ECEBFD; --green:#0B7A55; --green-t:#E3F4EC;
+  --amber:#8A5A00; --amber-t:#FFF4DC; --teal:#0F766E; --teal-t:#DDF3F0; --orange:#B4480A; --orange-t:#FFE9DA;
+  --and:#3F51B5; --and-t:#E8EAF6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 Calibri,Carlito,"Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;color:var(--blue);text-wrap:balance}
+h2{font-size:21px;margin:44px 0 6px;color:var(--blue);border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:16px;margin:22px 0 8px;color:var(--ink)}
+p{margin:6px 0 10px;max-width:96ch}
+.lede{color:var(--ink2);font-size:16px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.tag{font-size:13px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:#fff}
+.tag.red{background:var(--red-t);color:var(--red);font-weight:700}
+.tag.blue{background:var(--blue-t);color:var(--blue);font-weight:700}
+.key{color:var(--red);font-weight:700}
+code{font:13px/1.4 Consolas,"Cascadia Mono",monospace;background:#EDEFF3;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:#fff;margin:8px 0 14px}
+th,td{border:1px solid var(--line);padding:7px 9px;vertical-align:top;text-align:left;font-size:14px}
+th{background:var(--blue-t);color:var(--blue);font-weight:700}
+td.n,th.n{width:52px;text-align:center;white-space:nowrap}
+tr.alt td{background:#F1F2F5}
+td.ok{background:var(--green-t)} td.ask{background:var(--amber-t)} td.stop{background:var(--red-t)} td.same{background:var(--blue-t)}
+td .cs{display:block;font-weight:700;margin-bottom:2px}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.pill.g{background:var(--green-t);color:var(--green)} .pill.a{background:var(--amber-t);color:var(--amber)}
+.pill.r{background:var(--red-t);color:var(--red)} .pill.b{background:var(--blue-t);color:var(--blue)}
+.cap{font-size:13px;color:var(--ink3);margin:8px 0 0}
+.flag{border:1px solid var(--line);border-left:6px solid var(--red);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.flag > b:first-child{color:var(--red)}
+.flag ol{margin:6px 0 2px;padding-left:22px} .flag li{margin:3px 0}
+.note{border:1px solid var(--line);border-left:6px solid var(--blue);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.note > b:first-child{color:var(--blue)}
+.note ol{margin:6px 0 2px;padding-left:22px} .note li{margin:3px 0}
+
+/* desktop */
+.desk{background:linear-gradient(160deg,#CBD3E6,#DCE2EE);border:1px solid var(--line);border-radius:12px;padding:18px 18px 0;position:relative;overflow:hidden}
+.desk.flat{padding-bottom:18px}
+.wins{display:grid;grid-template-columns:repeat(auto-fit,minmax(470px,1fr));gap:16px}
+.win{background:#FBFBFC;border:1px solid #1A1A1A;border-radius:9px;overflow:hidden;box-shadow:0 10px 24px rgba(20,22,27,.22);display:flex;flex-direction:column;min-height:500px;position:relative}
+.win.short{min-height:0}
+.stripe{height:5px}
+.titlebar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#EEF0F3;border-bottom:1px solid var(--soft);font-size:13px}
+.titlebar .ico{width:16px;height:16px;border-radius:4px;flex:none}
+.titlebar .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titlebar .ctl{letter-spacing:10px;color:var(--ink3);font-size:13px}
+.body{display:flex;flex:1;min-height:0}
+.left{width:150px;border-right:1px solid var(--soft);padding:10px 8px;background:#EEF0F3;font-size:13px;flex:none;display:flex;flex-direction:column}
+.left .brand{font-weight:700;font-size:16px}
+.left .ver{font-size:12px;color:var(--ink3);margin-bottom:8px}
+.seg{display:flex;border:1px solid var(--soft);border-radius:8px;overflow:hidden;background:#fff;margin-bottom:8px;font-size:12px}
+.seg span{flex:1;text-align:center;padding:4px 2px}
+.left .it{padding:5px 8px;border-radius:6px;margin-bottom:2px;display:flex}
+.left .it b{margin-left:auto;font-weight:400;color:var(--ink3)}
+.left .on{font-weight:700}
+.left .bot{margin-top:auto}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--soft);background:#fff;flex-wrap:wrap}
+.topbar h4{margin:0;font-size:15px}
+.sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--soft);border-radius:999px;padding:3px 10px 3px 4px;font-size:13px;background:#fff;white-space:nowrap}
+.chip .av,.av{width:22px;height:22px;border-radius:50%;color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center;flex:none}
+.chip.sync{padding-left:10px}
+.dot{width:8px;height:8px;border-radius:50%;background:#15803D;display:inline-block}
+.dot.idle{background:#8C919B}
+.btn{display:inline-block;border:1px solid var(--line);border-radius:7px;padding:4px 10px;font-size:13px;background:#fff;white-space:nowrap}
+.btn.fill{color:#fff;border-color:transparent}
+.btn.off{color:#8C919B;border-color:#C7CBD3;background:#F1F2F5}
+.page{flex:1;padding:10px 12px;min-width:0}
+.row{display:flex;align-items:center;gap:8px;border:1px solid var(--soft);border-radius:8px;padding:6px 9px;margin-bottom:6px;background:#fff;font-size:13px}
+.row .bx{width:14px;height:14px;border:1.5px solid var(--ink3);border-radius:4px;flex:none}
+.row .due{margin-left:auto;font-size:12px;color:var(--ink3);white-space:nowrap}
+.menu{position:absolute;right:10px;top:84px;width:300px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 26px rgba(20,22,27,.28);padding:6px;font-size:13px;z-index:3}
+.menu .hd{font-size:12px;color:var(--ink3);padding:4px 8px}
+.mi{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px}
+.mi.cur{background:#F1F2F5}
+.mi .av{width:26px;height:26px}
+.mi .nm{flex:1;min-width:0}
+.mi .nm small{display:block;color:var(--ink3);font-size:12px;overflow-wrap:anywhere}
+.mi .act{font-size:12px;color:var(--blue);font-weight:700;white-space:nowrap}
+.sep{height:1px;background:var(--soft);margin:5px 0}
+.taskbar{margin:16px -18px 0;background:#1F2430;color:#E8EAEF;display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:12px;flex-wrap:wrap}
+.tb-app{display:flex;align-items:center;gap:6px;border-bottom:2px solid #9FB4FF;padding:2px 8px 4px}
+.tb-app i{width:14px;height:14px;border-radius:4px;display:inline-block}
+.tray{margin-left:auto;display:flex;align-items:center;gap:10px}
+.tray .ti{position:relative;width:18px;height:18px;border-radius:5px;background:#4F46E5}
+.tray .ti b{position:absolute;right:-4px;bottom:-4px;width:10px;height:10px;border-radius:50%;border:2px solid #1F2430}
+.tip{background:#FFFDE8;color:#14161B;border:1px solid #1A1A1A;border-radius:6px;padding:3px 8px;font-size:12px}
+
+.dlgrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:12px;align-items:start}
+.dlg{background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 20px rgba(20,22,27,.16);padding:14px 16px;font-size:14px}
+.dlg h4{margin:0 0 8px;font-size:15px}
+.dlg p{margin:0 0 8px}
+.case{display:inline-block;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 7px;margin-bottom:8px;background:var(--blue-t);color:var(--blue)}
+.case.ask{background:var(--amber-t);color:var(--amber)} .case.stop{background:var(--red-t);color:var(--red)} .case.ok{background:var(--green-t);color:var(--green)}
+.fld{border:1px solid var(--ink3);border-radius:7px;padding:5px 9px;margin:4px 0 10px;background:#fff}
+.lbl{font-size:12px;color:var(--ink3)}
+.sw{display:inline-block;width:22px;height:22px;border-radius:50%;margin-right:6px;border:2px solid #fff;outline:1px solid var(--soft)}
+.sw.sel{outline:2px solid var(--ink)}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}
+.opt{display:flex;gap:9px;border:1px solid var(--soft);border-radius:9px;padding:8px 10px;margin:6px 0;background:#fff}
+.opt.sel{border-color:var(--ink);background:#F6F7FA}
+.opt .rd{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink3);flex:none;margin-top:2px;position:relative}
+.opt.sel .rd{border-color:var(--blue)}
+.opt.sel .rd:after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--blue)}
+.opt b{display:block}
+.opt small{color:var(--ink3);font-size:12.5px;display:block}
+.tog{display:inline-block;width:34px;height:18px;border-radius:9px;background:#C7CBD3;position:relative;vertical-align:middle}
+.tog:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.tog.on{background:var(--blue)} .tog.on:after{left:18px}
+.setrow{display:flex;align-items:center;gap:10px;border:1px solid var(--soft);border-radius:9px;padding:7px 10px;margin-bottom:6px;background:#fff;font-size:13px;flex-wrap:wrap}
+.setrow .nm{flex:1;min-width:150px}
+.setrow .nm small{display:block;color:var(--ink3);font-size:12px;overflow-wrap:anywhere}
+.setrow .col{font-size:12px;color:var(--ink3);white-space:nowrap}
+
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:stretch;margin:10px 0}
+.node{border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:13.5px;background:#fff;overflow-wrap:anywhere}
+.node b{display:block;margin-bottom:2px;font-size:14px}
+.node.i{background:var(--indigo-t)} .node.t{background:var(--teal-t)} .node.a{background:var(--amber-t)} .node.g{background:var(--green-t)} .node.b{background:var(--blue-t)} .node.r{background:var(--red-t)}
+.lane{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;margin:10px 0}
+.lane > .lt{font-weight:700;font-size:14px;margin-bottom:6px}
+pre.tree{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:13px/1.55 Consolas,"Cascadia Mono",monospace;overflow-x:auto;margin:8px 0}
+pre.tree .new{color:var(--red);font-weight:700}
+pre.tree .c{color:var(--ink3)}
+
+/* phone: 320 x 660, every sheet keeps 165 px (25%) clear at the bottom */
+.phones{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.pcol{width:320px;flex:none}
+.pcol .pt{font-weight:700;font-size:14px;margin:0 0 6px}
+.pcol .pc{font-size:13px;color:var(--ink3);margin:6px 2px 0}
+.phone{width:320px;height:660px;border:2px solid #1A1A1A;border-radius:30px;background:#F6F6FA;position:relative;overflow:hidden}
+.ph-top{background:var(--and);color:#fff;padding:26px 14px 10px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}
+.ph-top .r{margin-left:auto;font-weight:400}
+.ph-list{padding:10px 12px;font-size:13px}
+.ph-nav{position:absolute;left:0;right:0;bottom:0;height:56px;background:#fff;border-top:1px solid var(--soft);display:flex;font-size:12px}
+.ph-nav span{flex:1;display:grid;place-items:center;color:var(--ink3)}
+.ph-nav .on{color:var(--and);font-weight:700}
+.scrim{position:absolute;inset:0;background:rgba(20,22,27,.42)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;border-top:1px solid #1A1A1A;display:flex;flex-direction:column}
+.sheet .in{padding:10px 14px 10px;font-size:13.5px}
+.sheet .in p{margin:0 0 6px}
+.sheet .grab{width:36px;height:4px;border-radius:2px;background:#B8BCC6;margin:0 auto 8px}
+.sheet h5{margin:0 0 6px;font-size:15px}
+.sheet .opt{padding:7px 9px;margin:5px 0}
+.sheet .opt.sel .rd{border-color:var(--and)} .sheet .opt.sel .rd:after{background:var(--and)}
+.brow{display:flex;gap:10px;margin-top:8px}
+.brow span{flex:1;height:44px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:14px;border:1.5px solid var(--and);color:var(--and);background:#fff}
+.brow span.f{background:var(--and);color:#fff}
+.brow span.d{border-color:#B8BCC6;color:#8C919B;background:#F1F2F5}
+.clear{height:165px;border-top:1px dashed #C00000;display:grid;place-items:center;color:#C00000;font-size:12px;font-weight:700;text-align:center;padding:0 12px;flex:none}
+.snack{position:absolute;left:12px;right:12px;bottom:68px;background:#2D2D3A;color:#fff;border-radius:10px;padding:10px 12px;font-size:13px}
+.snack b{color:#9FE8CF;float:right;margin-left:10px}
+.drawer{position:absolute;left:0;top:0;bottom:0;width:262px;background:#fff;border-right:1px solid #1A1A1A;padding:30px 12px 14px;font-size:14px}
+.drawer .ttl{font-size:20px;font-weight:700;margin:0 0 10px 8px}
+.drawer .lab{font-size:12px;font-weight:700;color:var(--ink3);margin:10px 0 4px 8px;letter-spacing:.04em}
+.drawer .dr{display:flex;align-items:center;gap:10px;padding:11px 10px;border-radius:12px}
+.drawer .dr.on{background:var(--and-t);color:#283593;font-weight:700}
+.drawer .dr .ck{margin-left:auto}
+.acct{display:flex;align-items:center;gap:10px;border:1px solid var(--soft);border-radius:12px;padding:9px 10px}
+.acct .av{width:34px;height:34px;font-size:14px}
+.acct .nm{flex:1;min-width:0}
+.acct .nm small{display:block;font-size:12px;color:var(--ink3);overflow-wrap:anywhere}
+.sect{background:#fff;border:1px solid var(--soft);border-radius:12px;margin:8px 10px;font-size:13px}
+.sect .sh{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:700}
+.sect .sh .ch{margin-left:auto;color:var(--ink3);font-weight:400}
+.sect .sb{padding:0 12px 10px}
+.sect .mi{padding:6px 2px}
+.notif{position:absolute;left:10px;right:10px;top:34px;background:#fff;border:1px solid #1A1A1A;border-radius:14px;padding:9px 12px;font-size:13px;box-shadow:0 8px 18px rgba(20,22,27,.25)}
+.notif small{display:block;color:var(--ink3);font-size:12px}
+.side{flex:1;min-width:300px;max-width:840px}
+@media (max-width:560px){ .wins{grid-template-columns:1fr} .left{width:112px} .menu{position:static;width:auto;margin:8px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Remindly for Android — two Google IDs on one phone</h1>
+<p class="lede">Design D4 (decision 6a): Secure Folder today, the in-app account switcher next. Based on release 2.21.0.</p>
+<div class="meta"><span class="tag blue">remindly-2.21.0.D4-design</span><span class="tag ">01-Dec-2026</span><span class="tag ">Decision 6a applied</span><span class="tag red">Design only — nothing built, nothing queued</span></div>
+
+<h2>1. Do today, no code: a second Remindly in Samsung Secure Folder</h2>
+<div class="note"><b>Steps on your Samsung phone</b>
+<ol>
+<li>Open phone Settings and search for <b>Secure Folder</b>. Set it up if you have not used it.</li>
+<li>Open Secure Folder, tap <b>＋</b> (Add apps), pick <b>Remindly</b>, tap Add.</li>
+<li>Open the Remindly inside Secure Folder, sign in with the second Google ID, and allow notifications, alarms and location again when asked.</li>
+<li>Turn on <b>Cloud sync (beta)</b> there.</li>
+</ol>
+The two copies are fully separate, so both IDs keep ringing. Unverified on your device: menu names differ between One UI versions, and if alarms or shop-arrival alerts are late inside Secure Folder, the fallback is the in-app switcher below.</div>
+
+<h2>2. In-app account switcher: the screens</h2>
+<p>The phone remembers up to five Google IDs and keeps each one's data in its own folder. One ID is active at a time. <span class="key">Reminders, shop arrivals and call reminders ring for the active ID only.</span></p>
+<div class="phones">
+<div class="pcol"><p class="pt">1 · Drawer shows the account</p><div class="phone"><div class="ph-top">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Renew car insurance</div><div class="row"><span class="bx"></span>Call the electrician</div><div class="row"><span class="bx"></span>Pay society maintenance</div></div><div class="ph-nav"><span class="on">Tasks</span><span>Learn</span><span>Calls</span></div><div class="scrim"></div><div class="drawer"><div class="ttl">Remindly</div><div class="lab">ACCOUNT</div><div class="acct"><span class="av" style="background:var(--and)">P</span><span class="nm">Personal<small>first.id@gmail.com</small></span><span>▾</span></div><div class="lab">MODE</div><div class="dr on">☑ Task Mode <span class="ck">✓</span></div><div class="dr">🛒 Shop Mode</div><p class="cap" style="margin:8px 0 0 10px">The mode you were in opens next time you launch the app.</p></div></div><p class="pc">The ☰ drawer gains an ACCOUNT block above MODE. Tapping it opens the sheet in 2.</p></div><div class="pcol"><p class="pt">2 · Switch account</p><div class="phone"><div class="ph-top">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Renew car insurance</div><div class="row"><span class="bx"></span>Call the electrician</div><div class="row"><span class="bx"></span>Pay society maintenance</div></div><div class="ph-nav"><span class="on">Tasks</span><span>Learn</span><span>Calls</span></div><div class="scrim"></div><div class="sheet"><div class="in"><div class="grab"></div><h5>Switch account</h5><div class="mi cur"><span class="av" style="background:var(--and)">P</span><span class="nm">Personal<small>first.id@gmail.com</small></span><span class="act">✓ Active</span></div><div class="mi"><span class="av" style="background:var(--teal)">W</span><span class="nm">Work<small>second.id@gmail.com · reminders paused</small></span><span class="act">Switch</span></div><div class="sep"></div><div class="mi"><span class="nm">＋ Add another Google ID</span><span class="act">2 of 5</span></div><p class="cap" style="margin:2px 8px 0">Reminders ring for the active account only.</p></div><div class="clear">25% of screen height kept clear<br>(SheetBottomSpace)</div></div></div><p class="pc">"Add another Google ID" opens Google's own account chooser, then the login check of design D2.</p></div><div class="pcol"><p class="pt">3 · Confirm the switch</p><div class="phone"><div class="ph-top">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Renew car insurance</div><div class="row"><span class="bx"></span>Call the electrician</div><div class="row"><span class="bx"></span>Pay society maintenance</div></div><div class="ph-nav"><span class="on">Tasks</span><span>Learn</span><span>Calls</span></div><div class="scrim"></div><div class="sheet"><div class="in"><div class="grab"></div><h5>Switch to Work?</h5><p>While Work is active, <b>Personal's reminders, shop arrivals and call reminders stay silent</b> on this phone. They are not lost and return when you switch back.</p><p>☐ Do not ask again</p><div class="brow"><span>Cancel</span><span class="f">Switch</span></div></div><div class="clear">25% of screen height kept clear<br>(SheetBottomSpace)</div></div></div><p class="pc">Shown the first time, and every time until "Do not ask again" is ticked.</p></div><div class="pcol"><p class="pt">4 · After the switch</p><div class="phone"><div class="ph-top" style="background:var(--teal)">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Send the weekly status note</div><div class="row"><span class="bx"></span>Review the data pipeline PR</div></div><div class="snack">Now on Work · second.id@gmail.com</div><div class="ph-nav"><span class="on" style="color:var(--teal)">Tasks</span><span>Learn</span><span>Calls</span></div></div><p class="pc">The lists reload from Work's folder. The top bar takes the account's colour while more than one ID is saved.</p></div><div class="pcol"><p class="pt">5 · Settings → Google Account</p><div class="phone"><div class="ph-top" style="background:var(--teal)">← &nbsp;Settings</div><div class="sect"><div class="sh">Updates <span class="ch">▸</span></div></div><div class="sect"><div class="sh">☁ Google Account <span class="ch">▾</span></div><div class="sb"><div class="mi"><span class="av" style="background:var(--teal)">W</span><span class="nm">Work<small>second.id@gmail.com</small></span><span class="act">✓ Active</span></div><div class="mi"><span class="av" style="background:var(--and)">P</span><span class="nm">Personal<small>first.id@gmail.com · paused</small></span><span class="act">Switch &nbsp;⋮</span></div><div class="sep"></div><div class="mi"><span class="nm">Cloud sync (beta)<small>For the active account</small></span><span class="tog on" style="background:var(--teal)"></span></div><div class="mi"><span class="nm" style="color:var(--teal);font-weight:700">＋ Add another Google ID</span></div><div class="mi"><span class="nm" style="color:var(--red);font-weight:700">Sign out of Work</span></div></div></div><div class="sect"><div class="sh">Personal PIN <span class="ch">▸</span></div></div><div class="sect"><div class="sh">Backup &amp; Restore <span class="ch">▸</span></div></div></div><p class="pc">The existing section lists the saved IDs. ⋮ on a paused ID offers "Remove from this phone". Other groups stay collapsed; only one opens at a time.</p></div><div class="pcol"><p class="pt">6 · Notification names the account</p><div class="phone"><div class="ph-top" style="background:var(--teal)">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Send the weekly status note</div><div class="row"><span class="bx"></span>Review the data pipeline PR</div></div><div class="ph-nav"><span class="on" style="color:var(--teal)">Tasks</span><span>Learn</span><span>Calls</span></div><div class="notif"><b>Send the weekly status note</b><small>Remindly · Work · Mon 09:30</small></div></div><p class="pc">Only when more than one ID is saved. The Today widget follows the active ID in the same way.</p></div>
+</div>
+
+<h2>3. What a switch does</h2>
+<div class="flow">
+  <div class="node b"><b>1 · Pause</b>Stop sync for the current ID and save its files.</div>
+  <div class="node a"><b>2 · Silence</b>Cancel the current ID's alarms, geofences and call reminders.</div>
+  <div class="node i"><b>3 · Swap</b>Point every store at the other ID's folder and reload.</div>
+  <div class="node t"><b>4 · Re-arm</b>Schedule the new ID's alarms and geofences.</div>
+  <div class="node g"><b>5 · Sync</b>Sign in to Firebase as the new ID and start sync.</div>
+</div>
+<pre class="tree">files/
+├─ <span class="new">accounts.json</span>                      <span class="c">← new: saved IDs, colours, which one is active</span>
+├─ <span class="new">accounts/&lt;uid of first.id&gt;/</span>   items.json, places.json, shops.json, cities.json, chains.json, products.json, productlinks.json, settings.json
+├─ <span class="new">accounts/&lt;uid of second.id&gt;/</span>  …
+└─ <span class="c">device-wide, not per account:</span> Personal PIN, permissions, update settings, crash log</pre>
+<p class="cap">Upgrade: on the first start after the update, today's files move once into the folder of the signed-in ID (or stay as "This phone, no account" if nobody is signed in). A backup is written before the move.</p>
+
+<div class="flag"><b>⚑ Behaviour changes to approve</b>
+<ol>
+<li>With two or more saved IDs, only the active ID's reminders, shop arrivals and call reminders ring.</li>
+<li>Sign out becomes "Sign out of &lt;name&gt;". That ID's data stays in its own folder on the phone instead of staying on screen.</li>
+<li>The top bar takes the account's colour while more than one ID is saved. With one ID nothing changes.</li>
+<li>Personal PIN, permissions and update settings stay per phone, not per account.</li>
+<li>Global only, no per-tab setting: the account applies to the whole app.</li>
+</ol></div>
+<div class="note"><b>Honest limits of this design</b>
+<ol>
+<li>Switching back to a saved ID is meant to happen without Google's chooser. Unverified on device: if Google refuses the silent sign-in, the fallback is its normal account chooser, one extra tap.</li>
+<li>No new Google console registration is needed for extra IDs: the package and signing key are unchanged. The test-users step at the end still applies.</li>
+<li>This is the largest change of the three designs: every store in <code>Stores.kt</code> and <code>ShopListStore.kt</code>, the alarm scheduler, the geofences and the widget are touched.</li>
+</ol></div>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Companion</th><th>What this item carries</th></tr>
+<tr><td class="n">1</td><td>Exception handling</td><td>A switch is all-or-nothing: if any step fails, the phone returns to the previous ID with its alarms re-armed and says so</td></tr>
+<tr><td class="n">2</td><td>Logging</td><td><code>Logger.e</code> on every failed step of a switch, the upgrade move and a refused silent sign-in</td></tr>
+<tr><td class="n">3</td><td>Tests</td><td>JUnit for the folder resolver, the upgrade move and the switch order. End-state tests: "after switching to Work, no alarm of Personal is scheduled" and "after switching back, every alarm of Personal is scheduled again". Device checklist: switch, verify, close and reopen, verify, reboot, verify</td></tr>
+</table>
+</div>
+
+<h2>4. Open questions for this design</h2>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Question</th><th>(a) recommended</th><th>Other options</th></tr>
+<tr><td class="n">17</td><td>How many IDs the phone remembers</td><td>5, the same as Windows</td><td>(b) 3 · (c) no limit</td></tr>
+<tr><td class="n">18</td><td>Confirmation before a switch</td><td>Until "Do not ask again" is ticked</td><td>(b) every time · (c) never</td></tr>
+<tr><td class="n">19</td><td>Reminders that came due for a paused ID</td><td>On switching back, one "Missed while away" summary</td><td>(b) nothing extra; they simply show as overdue</td></tr>
+</table>
+</div>
+
+<h2>5. As built (differences from the drawings, found while building)</h2>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Point</th><th>What the build does</th><th>Why</th></tr>
+<tr><td class="n">1</td><td>Upgrade</td><td>The data on the phone is NOT moved. <code>accounts.json</code> records that the app's files folder belongs to the Google ID the phone was linked to (or to "This phone, no account"). Only IDs added later get <code>accounts/&lt;uid&gt;/</code></td><td>Moving every user's files is the one step that could lose data; recording the owner gives the same result with no move</td></tr>
+<tr><td class="n">2</td><td>Order of a switch</td><td>Pause → sign in to Firebase as the other ID → silence → swap → re-arm → sync (the drawing signs in last)</td><td>If the sign-in fails, nothing else has happened yet, so "all or nothing" needs no undo for it. Nothing can upload in between: the data on screen is still linked to the previous ID</td></tr>
+<tr><td class="n">3</td><td>Top bar colour</td><td>A 4 dp strip in the account's colour along the top of every screen, while more than one ID is saved</td><td>Each screen's header carries its tab colour (Tasks, Shop, Learn, Calls); recolouring them would lose that</td></tr>
+<tr><td class="n">4</td><td>Account names</td><td>A saved ID is named from its e-mail ("Second id"); ⋮ → Rename changes it</td><td>The drawing shows "Personal" and "Work" but no step that asks for a name</td></tr>
+<tr><td class="n">5</td><td>Sheet 2, Add</td><td>"Add Google ID" is the right-hand button of the sheet (one row, equal width, with Close); the count "2 of 5" is a line in the sheet</td><td>House rule for sheet buttons</td></tr>
+<tr><td class="n">6</td><td>Sign out of &lt;name&gt;</td><td>Asks first. Afterwards the phone shows "This phone · No account"; the ID stays saved and is switched back to by signing in again or from the sheet</td><td>With one saved ID this also silences its reminders (behaviour change 6), so it is said before it happens</td></tr>
+<tr><td class="n">7</td><td>Remove from this phone</td><td>Writes a set-aside copy first (Settings → Backup &amp; Restore, kept until deleted), then deletes the folder. Only for a paused ID</td><td>Same safety as "Keep separate" in 2.22</td></tr>
+<tr><td class="n">8</td><td>A new ID's first settings</td><td>This phone's preferences without the previous ID's lists, groups and spend; Cloud sync on</td><td>Otherwise a new ID would open with factory defaults</td></tr>
+<tr><td class="n">9</td><td>Login check, case F</td><td>Cannot occur any more: a different ID always gets its own folder</td><td>Decision 6a replaces "keep separate = set aside" on Android</td></tr>
+<tr><td class="n">10</td><td>Drawer</td><td>The ACCOUNT block is always shown, also with no ID ("This phone · No account")</td><td>It is the entry to add the first or second ID</td></tr>
+<tr><td class="n">11</td><td>Missed while away</td><td>Lists tasks, Learn and Buy items with a due time and call-backs that came due while the account was paused; at most 8 lines, then "and N more"</td><td>Decision 19a</td></tr>
+<tr><td class="n">12</td><td>Widgets</td><td>Follow the active ID (refreshed at the end of every switch); they do not name the account</td><td>Not drawn in detail</td></tr>
+</table>
+</div>
+
+<div class="flag"><b>Google sign-in for every extra ID — checked, nothing to do</b><br>
+Google Auth Platform → Audience for project <code>remindly-5c1e6</code> reads: Publishing status <b>In production</b>, user type External (read in the browser on 01-Dec-2026; nothing was changed). No test-user step is needed for another Google ID.</div>
+
+</div>
+</body>
+</html>

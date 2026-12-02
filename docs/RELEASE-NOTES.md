@@ -1,3 +1,24 @@
+# Remindly 2.24.0 — 2 Dec 2026
+
+**Android account switcher: up to five Google IDs in one Remindly on one phone.**
+
+- **New — Saved Google IDs (Android):** the phone remembers up to five Google IDs and keeps each one's data in its own folder. One ID is active at a time.
+- **New — Switch account:** ☰ → ACCOUNT opens the Switch account sheet. The first switches ask for confirmation until you tick "Do not ask again". After a switch one line says "Now on Work · second.id@gmail.com".
+- **New — Add Google ID:** opens Google's own account chooser, then the login check of 2.22 (a new account starts fresh, an existing one downloads). A new account starts with this phone's own preferences and no lists.
+- **New — Missed while away:** switching back to an account lists the reminders that came due while it was paused.
+- **New — Settings → Google Account:** lists the saved IDs with Switch, Rename and "Remove from this phone" (a backup copy is kept first), and "Add another Google ID".
+- **Changed — Android:** with two or more saved IDs, only the active ID's reminders, shop arrivals and call reminders ring. A paused ID's reminders stay silent until you switch back.
+- **Changed — Android:** Sign out is now "Sign out of <name>" and asks first. That ID's data stays in its own folder on the phone and leaves the screen; its reminders stay silent until you switch back to it. Signing in to the same ID again is a switch back, with no question.
+- **Changed — Android:** signing in to a different Google ID no longer opens the "this phone's data belongs to…" question: the new ID gets its own folder and the previous ID stays saved.
+- **Changed — Android:** while more than one ID is saved, a colour strip runs along the top and notifications read "Remindly · <account name>". With one ID nothing looks different.
+- **Upgrade:** the data on the phone stays exactly where it is. It is recorded as belonging to the Google ID the phone was linked to (or to "This phone, no account"). Nothing is moved.
+- **Unchanged:** Personal PIN, permissions and update settings stay per phone, not per account. Windows and macOS are not changed.
+- **Limitation:** switching back is silent only if Google allows it; if Google refuses, its account chooser opens (one extra tap). Calendar events Remindly wrote for a paused ID stay in the calendar. Daily backups cover the active ID only.
+- **Alternative without the switcher:** a second, fully separate Remindly in Samsung Secure Folder still works; then both IDs ring at the same time.
+- **Verification:** the rules and the switch are covered by 40 automated tests with negative controls (after switching to Work no alarm of Personal is scheduled; after switching back every alarm is scheduled again; a failed step changes nothing). Real sign-ins with two Google IDs, the silent switch back, notifications and a restart of the phone are device checks (DEVICE-CHECKLIST section AS).
+
+Implementation: [Issue #36](https://github.com/krishnabhunia/remindly-app/issues/36) · design `docs/design/remindly-2.21.0.D4-design.html`.
+
 # Remindly 2.23.0 — 2 Dec 2026
 
 **Windows profiles: several Remindly windows on one PC, each signed in to a different Google ID.**

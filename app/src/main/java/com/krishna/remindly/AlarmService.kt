@@ -117,6 +117,7 @@ class AlarmService : Service() {
         }
 
         val notif = NotificationCompat.Builder(this, Alerts.CH_ALARM)
+            .setSubText(notificationAccountLabel(Accounts.state.value))   // design D4: names the account while more than one ID is saved
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(text)
