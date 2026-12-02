@@ -326,6 +326,14 @@ REVIEW ROUND 2 (re-review of PR #37, 2-Dec-2026). Four findings, each checked ag
 
 Negative controls: no cloud-read gate (2 tests fail), background writes not guarded (1).
 
+REVIEW ROUND 3 (third review of PR #37, 2-Dec-2026). One finding, checked against the code, real, fixed:
+
+| SrNo. | Finding | Root cause | Fix | Test |
+|---|---|---|---|---|
+| 10 | P2. An account's cloud read was still waiting; the phone went to another saved account that has cloud sync off and came back before the read answered. The new stay started no read, the old read's answer was thrown away (rightly, it belonged to the earlier stay), and sync stayed off for that account until another sync start or an app restart | The read under way was remembered by account only, so the second stay looked like "already reading". With sync on for the other account its own read happened to clear the marker, which hid the fault | The read under way is remembered by account AND switch (epoch). A new stay on the account starts its own read; the earlier one stops at its next check and clears the marker only if it is still its own | `leavingAndComingBackWhileTheCloudReadIsStillWaiting_startsAReadForTheNewStay` (the other account has sync off, as in the finding) |
+
+Negative control: with the code as reviewed the new test fails (1 read instead of 2); the first draft of the test, with sync on for the other account, passed against the reviewed code and was corrected for that reason.
+
 KNOWN LIMITS (not fixed here)
 1. Not verified on a phone: two real Google sign-ins, the silent switch back (`silentSignIn` with the saved ID; if Google refuses, its chooser opens), the look of the drawer, sheets, strip and notifications, alarms after a switch followed by a restart of the phone, geofences after a switch. DEVICE-CHECKLIST section AS.
 2. Calendar events Remindly wrote into the phone's calendar for a paused ID stay there; the calendar app may still remind about them.

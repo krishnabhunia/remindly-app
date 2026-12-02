@@ -194,6 +194,40 @@ class V224AccountSwitchTest {
         assertEquals(startsBefore, SyncRepo.gatesPassed)
     }
 
+    /**
+     * Review round 3 (PR #37): Personal's cloud read was still waiting when the phone went to Work and came back.
+     * The second visit started no read of its own, the first read's answer was thrown away, and sync stayed off.
+     * Work has cloud sync switched off here: with sync on, Work's own read happened to clear the marker and hid the fault.
+     */
+    @Test fun leavingAndComingBackWhileTheCloudReadIsStillWaiting_startsAReadForTheNewStay() {
+        addSecond()
+        SettingsStore.update { it.copy(cloudSync = false) }      // Work: this phone does not sync it
+        val paidElsewhere = Item(id = 41, tab = Tab.TASKS, title = "Pay rent", done = true, doneAt = System.currentTimeMillis(),
+            dueAt = System.currentTimeMillis() + 3_600_000L, updatedAt = System.currentTimeMillis() + 60_000L)
+        val slow = kotlinx.coroutines.CompletableDeferred<AccountRecords?>()
+        var readsOfFirst = 0
+        LoginGate.readAccount = { _, uid ->
+            when {
+                uid != "uid-first" -> AccountRecords()
+                ++readsOfFirst == 1 -> slow.await()                                                    // the first read hangs…
+                else -> AccountRecords(items = listOf(RemoteDoc(gson.toJson(paidElsewhere), SyncRepo.SYNC_SCHEMA)))
+            }
+        }
+        Accounts.switchTo(context, "uid-first")            // read 1 for Personal starts and waits
+        Accounts.switchTo(context, "uid-second")           // …the phone goes to Work…
+        val startsBefore = SyncRepo.gatesPassed
+        Accounts.switchTo(context, "uid-first")            // …and comes back before read 1 has answered
+
+        assertEquals("the new stay made its own read", 2, readsOfFirst)
+        assertTrue("and its answer was merged", ItemStore.get(41)!!.done)
+        assertFalse(findAccount(Accounts.state.value, "uid-first")!!.needsCloudRead)
+        assertEquals("so sync started for Personal", startsBefore + 1, SyncRepo.gatesPassed)
+
+        slow.complete(AccountRecords())                    // the old read answers at last: nothing changes
+        assertTrue(ItemStore.get(41)!!.done)
+        assertEquals(startsBefore + 1, SyncRepo.gatesPassed)
+    }
+
     @Test fun anAccountThatWasNeverPaused_startsSyncAsBefore() {
         // Negative control for the two tests above: the gate is only for an account that comes back from a pause.
         assertFalse(findAccount(Accounts.state.value, "uid-first")!!.needsCloudRead)

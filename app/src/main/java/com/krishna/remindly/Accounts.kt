@@ -859,7 +859,8 @@ object Accounts {
 
     // ---------------------------------------------------------------- back from a pause: the cloud first
 
-    @Volatile private var cloudReadFor: String? = null
+    /** The cloud read that is under way: the account it is for and the switch (epoch) it belongs to. */
+    @Volatile private var cloudReadFor: Pair<String, Int>? = null
 
     /** Asked by the sync gate: true = this account must first read what other devices changed while it was paused. */
     fun mustReadCloudFirst(uid: String?): Boolean = mustReadCloudFirst(state.value, uid)
@@ -872,15 +873,17 @@ object Accounts {
      */
     fun readCloudThenStart(context: Context, uid: String) {
         val app = context.applicationContext
-        if (cloudReadFor == uid) return
-        cloudReadFor = uid
+        // A read belongs to one stay on the account. If the account was left and came back while an earlier read was
+        // still waiting, that read's answer is thrown away (below), so this stay needs a read of its own.
+        val key = uid to epoch
+        if (cloudReadFor == key) return
+        cloudReadFor = key
         scope.launch {
             var attempt = 0
             try {
-                while (mustReadCloudFirst(uid) && SyncAuth.current() == uid) {
-                    val startedIn = epoch
+                while (epoch == key.second && mustReadCloudFirst(uid) && SyncAuth.current() == uid) {
                     val records = LoginGate.readAccount(app, uid)
-                    if (epoch != startedIn || !mustReadCloudFirst(uid) || SyncAuth.current() != uid) return@launch   // switched away meanwhile
+                    if (epoch != key.second || !mustReadCloudFirst(uid) || SyncAuth.current() != uid) return@launch   // switched away meanwhile
                     if (records != null) {
                         val merged = runCatching { SyncRepo.applyAccountRecords(app, records) }
                             .onFailure { Logger.e(app, "ACCOUNT", it, "the account's records could not be merged after the switch back; nothing is uploaded") }
@@ -901,7 +904,7 @@ object Accounts {
                     Logger.e(app, "ACCOUNT", null, "the account's cloud records could not be read after the switch back (try $attempt); nothing is uploaded, trying again")
                     delay(60_000L)
                 }
-            } finally { if (cloudReadFor == uid) cloudReadFor = null }
+            } finally { if (cloudReadFor == key) cloudReadFor = null }
         }
     }
 
