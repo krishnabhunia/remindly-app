@@ -201,7 +201,54 @@ public sealed class CloudAccount : IDisposable
     {
         Pause();
         Auth?.SignOut();
+        // Profiles: a signed-out profile no longer holds its Google ID, so another profile may sign in to it.
+        ProfileHub.ReleaseAccount();
         Notify();
+    }
+
+    /// <summary>
+    /// Profiles (design D3, dialog 3.4): moves the Google sign-in that was just made in this profile into a new profile,
+    /// so this profile stays exactly as it is. The saved session is copied into the new profile's folder, this profile
+    /// is signed out again, and the new profile is recorded as holding the ID. Returns the new profile.
+    /// </summary>
+    public Profile MoveSignInToNewProfile()
+    {
+        if (Auth == null || !SignedIn) throw new InvalidOperationException("Sign in with Google first.");
+        var uid = Auth.Uid;
+        var email = Email;
+        var name = Profiles.NameFromEmail(email, ProfileStore.Load());
+        var added = ProfileStore.Update(l => Profiles.Add(l, name, null, false, Clock.NowMs(), ProfileStore.FolderIds()));
+        if (!added.Ok || added.Profile == null) throw new InvalidOperationException(added.Error ?? "The new profile could not be created.");
+        var created = added.Profile;
+        try
+        {
+            var from = Path.Combine(AppPaths.DataRoot, "secure");
+            var to = Path.Combine(Profiles.FolderFor(AppPaths.BaseRoot, created.Id), "secure");
+            Directory.CreateDirectory(to);
+            int copied = 0;
+            foreach (var file in Directory.GetFiles(from))
+            {
+                File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
+                copied++;
+            }
+            if (!File.Exists(Path.Combine(to, "session.bin"))) throw new IOException("The saved sign-in was not found, so it could not be moved.");
+            Log.Info($"Profiles: sign-in of {LoginCheck.ShortEmail(email)} copied to new profile {created.Id} ({copied} file(s))");
+        }
+        catch (Exception ex)
+        {
+            // Nothing half-made stays behind: the new profile and its folder go again, this profile is untouched.
+            Log.Error($"Profiles: the sign-in could not be moved to new profile {created.Id}; the profile is removed again", ex);
+            try { ProfileStore.Update(l => Profiles.Remove(l, created.Id)); } catch (Exception undo) { Log.Error("Profiles: the half-made profile could not be taken off the list", undo); }
+            try { var dir = Profiles.FolderFor(AppPaths.BaseRoot, created.Id); if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception undo) { Log.Error("Profiles: the half-made profile folder could not be deleted", undo); }
+            ProfileHub.Refresh();
+            throw;
+        }
+        // Sign out here first (this clears this profile's hold on the ID), then record the new profile as its holder.
+        SignOut();
+        try { ProfileStore.Update(l => Profiles.SetAccount(l, created.Id, uid, email)); }
+        catch (Exception ex) { Log.Error($"Profiles: new profile {created.Id} could not be recorded as holding its Google ID; it records itself when it starts", ex); }
+        ProfileHub.Refresh();
+        return Profiles.Find(ProfileHub.List, created.Id) ?? created;
     }
 
     public void Dispose()

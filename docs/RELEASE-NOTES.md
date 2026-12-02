@@ -1,3 +1,20 @@
+# Remindly 2.23.0 — 2 Dec 2026
+
+**Windows profiles: several Remindly windows on one PC, each signed in to a different Google ID.**
+
+- **New — Profiles (Windows):** up to five profiles. Each is its own window with its own data, sign-in, backups, log and notification-area icon. The profile chip beside the sync state opens the profile menu (open a profile, Add profile, Manage profiles).
+- **New — Settings → Profiles:** Start with Windows, Rename, Colour, Create desktop shortcut and Remove, per profile.
+- **New — One Google ID, one profile:** an ID that another profile already holds is refused, and the window is signed out again. A different ID inside a profile can open in a new profile, so the profile you are in is not changed.
+- **New — Reminders name their profile:** once a second profile exists, every reminder card, balloon and tray tooltip names its profile, and each tray icon has its profile's colour dot.
+- **Changed — Windows:** starting Remindly for a different profile opens a new window; the same profile again brings its window forward. The title reads "Remindly x.y.z — profile name" once a second profile exists.
+- **Changed — Windows:** an update or Setup closes every open profile and reopens the same set; hidden ones come back hidden. Start with Windows moved from General to Profiles, one switch per profile.
+- **Upgrade:** your existing data becomes the first profile ("Default") in the same folder. Nothing moves, and a PC with one profile looks as before apart from the chip.
+- **Android and macOS:** no change in this release. The Android account switcher (design D4) is a separate release; macOS stays reserved.
+- **Limitation:** update settings are per profile while the program is shared. A signed-out profile keeps its data and still shows its reminders.
+- **Verification:** the profile list, the cap, locks, folders, the one-ID rule and the reopen plan are covered by automated tests with negative controls; CI opens the dialogs and Settings → Profiles and runs two profiles through an update and an uninstall. Two real Google sign-ins, the tray icons, the taskbar and an update with two profiles open on a real PC are device checks (DEVICE-CHECKLIST section PF).
+
+Implementation: [Issue #34](https://github.com/krishnabhunia/remindly-app/issues/34) · design `docs/design/remindly-2.21.0.D3-design.html`.
+
 # Remindly 2.22.0 — 1 Dec 2026
 
 **Login check: Remindly now knows a new account from an existing one, and keeps two Google IDs apart.**

@@ -7,12 +7,42 @@ namespace Remindly.Core;
 
 public static class AppPaths
 {
-    /// <summary>Overridable (tests, --data-dir). Default: %LOCALAPPDATA%\Remindly — shared by the installed and the portable copy.</summary>
-    public static string DataRoot { get; set; } = Path.Combine(
+    private static string _base = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Remindly");
+    private static string _data = _base;
+
+    /// <summary>
+    /// The folder every profile shares: profiles.json, updates\ and the first profile's own data.
+    /// Default: %LOCALAPPDATA%\Remindly — shared by the installed and the portable copy.
+    /// </summary>
+    public static string BaseRoot => _base;
+
+    /// <summary>
+    /// This profile's folder. Setting it (tests, --data-dir) moves the shared folder too and selects the first profile,
+    /// whose data sits directly in it — exactly where Remindly kept it before profiles existed.
+    /// </summary>
+    public static string DataRoot
+    {
+        get => _data;
+        set { _base = value; _data = value; ProfileId = Profiles.DefaultId; }
+    }
+
+    /// <summary>The profile this process runs as.</summary>
+    public static string ProfileId { get; private set; } = Profiles.DefaultId;
+
+    /// <summary>Points this process at one profile's folder; the shared folder stays where it is.</summary>
+    public static void SelectProfile(string? id)
+    {
+        ProfileId = string.IsNullOrEmpty(id) ? Profiles.DefaultId : id;
+        _data = Profiles.FolderFor(_base, ProfileId);
+    }
+
     public static string DataFile => Path.Combine(DataRoot, "remindly-data.json");
     public static string BackupDir => Path.Combine(DataRoot, "backups");
-    public static string UpdatesDir => Path.Combine(DataRoot, "updates");
+    /// <summary>Downloads are shared: one update serves every profile.</summary>
+    public static string UpdatesDir => Path.Combine(BaseRoot, "updates");
+    public static string ProfilesFile => Path.Combine(BaseRoot, "profiles.json");
+    public static string ProfilesDir => Path.Combine(BaseRoot, "profiles");
     public static string LogFile => Path.Combine(DataRoot, "remindly.log");
     public static void Ensure()
     {
@@ -264,6 +294,38 @@ public static class DataStore
         d.Settings = ShopLists.MirrorIntoSettings(s with { ShopLists = seed.Lists, ShopDefaultListId = seed.DefaultListId });
         TaskLists.Normalize(d, now);
         return d;
+    }
+
+    /// <summary>
+    /// Writes a chosen version (and, for a rollback to a build that updates itself, "auto update off") into a data
+    /// file other than this profile's own. Used when a profile other than the first rolls the program back to a
+    /// build from before profiles: that build reads the first profile's file, so the choice has to be there too.
+    /// Every other value in the file is kept. Throws when the file cannot be read, written or verified.
+    /// </summary>
+    public static void StageVersionChangeIn(string dataFile, string version, bool autoCheckOff)
+    {
+        RemindlyData d;
+        if (File.Exists(dataFile))
+        {
+            if ((File.GetAttributes(dataFile) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("The first profile's data file is a link. The version change was stopped.");
+            d = Json.Deserialize(File.ReadAllText(dataFile, Encoding.UTF8))
+                ?? throw new InvalidDataException("The first profile's data file could not be read. The version change was stopped.");
+        }
+        else d = new RemindlyData();
+        d.Settings = d.Settings with
+        {
+            UpdatePendingPinnedVersion = version,
+            UpdateAutoCheck = autoCheckOff ? false : d.Settings.UpdateAutoCheck,
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(dataFile)!);
+        var tmp = dataFile + ".tmp";
+        File.WriteAllText(tmp, Json.Serialize(d), new UTF8Encoding(false));
+        File.Move(tmp, dataFile, overwrite: true);
+        var saved = Json.Deserialize(File.ReadAllText(dataFile, Encoding.UTF8));
+        if (!string.Equals(saved?.Settings.UpdatePendingPinnedVersion, version, StringComparison.OrdinalIgnoreCase) ||
+            (autoCheckOff && saved!.Settings.UpdateAutoCheck))
+            throw new IOException("The chosen version could not be saved for the first profile. The version change was stopped.");
     }
 
     public static RemindlyData? Parse(string json)

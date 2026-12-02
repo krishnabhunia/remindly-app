@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private IShell? _shell;
     private Button? _updateButton;
     private Button? _accountButton;
+    private Button? _profileButton;
 
     /// <summary>The page area; each design's shell places it.</summary>
     public ContentControl Page { get; } = new() { Focusable = false };
@@ -39,8 +40,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        var v = UpdateService.CurrentDisplayVersion;
-        Title = $"Remindly {v}";
+        Title = $"Remindly {UpdateService.CurrentDisplayVersion}";
         Theme.Dress(this, ground: false);
         SetResourceReference(BackgroundProperty, "SurfaceBrush");
         _snackTimer.Tick += (_, _) => HideSnack();
@@ -58,6 +58,13 @@ public partial class MainWindow : Window
         DoneFlow.Changed += () => (Page.Content as IPage)?.Refresh();
         if (App.Updates != null) App.Updates.Changed += () => Dispatcher.BeginInvoke(RefreshUpdateBanner);
         if (App.Cloud != null) App.Cloud.Changed += () => Dispatcher.BeginInvoke(RefreshAccountButton);
+        // A profile was added, renamed or recoloured (here or in another window): the chip, the title and the stripe follow.
+        ProfileHub.Changed += () => Dispatcher.BeginInvoke(RefreshProfile);
+        Activated += (_, _) => ProfileHub.Refresh();
+        SizeChanged += (_, e) =>
+        {
+            if (e.PreviousSize.Width < NarrowWidth != e.NewSize.Width < NarrowWidth) RefreshProfile();
+        };
         Loaded += (_, _) => RefreshUpdateBanner();
         PreviewKeyDown += OnShortcut;
         _shop = AppState.Current.Settings.LastMode == "SHOP";
@@ -135,12 +142,64 @@ public partial class MainWindow : Window
             if (PageFor(SettingsTab) is SettingsView settings) settings.OpenCloudWizard();
         });
         _accountButton.Margin = new Thickness(0, 0, 10, 0);
-        UpdateSlot.Child = Ui.Row(_accountButton, _updateButton);
+        _profileButton = BuildProfileButton();
+        UpdateSlot.Child = Ui.Row(_profileButton, _accountButton, _updateButton);
         _shell = Shells.Create(Theme.Design, this);
         ShellHost.Content = _shell.Root;
         _shell.Sync();
         RefreshUpdateBanner();
         RefreshAccountButton();
+        RefreshProfile();
+    }
+
+    // ───────────────────────── profiles (design D3) ─────────────────────────
+
+    private const double NarrowWidth = 1000;
+
+    /// <summary>The profile chip beside the sync chip, in every design: "W Work ▾" opens the profile menu.</summary>
+    private Button BuildProfileButton()
+    {
+        var b = Ui.Btn("", () => { });
+        b.Margin = new Thickness(0, 0, 10, 0);
+        b.Click += (_, _) => ProfileUi.Menu(b).IsOpen = true;
+        System.Windows.Automation.AutomationProperties.SetAutomationId(b, "profile-chip");
+        return b;
+    }
+
+    /// <summary>
+    /// The chip always shows this window's profile ("Default" until it is renamed). The title and the colour stripe
+    /// name the profile only once a second profile exists, so a PC with one profile looks as it did before.
+    /// </summary>
+    private void RefreshProfile()
+    {
+        var me = ProfileHub.Me;
+        Title = Profiles.WindowTitle($"Remindly {UpdateService.CurrentDisplayVersion}", ProfileHub.List, ProfileHub.Id);
+        ProfileStripe.Visibility = ProfileHub.ShowsIdentity ? Visibility.Visible : Visibility.Collapsed;
+        ProfileStripe.Background = Ui.Hex(me.Colour);
+        if (_profileButton == null) return;
+        var name = Ui.Text(me.Name, 13.5, wrap: false);
+        name.MaxWidth = 130;
+        // A narrow window keeps the dot and the arrow only, so the sync chip and the update button stay in view.
+        name.Visibility = ActualWidth > 0 && ActualWidth < NarrowWidth ? Visibility.Collapsed : Visibility.Visible;
+        _profileButton.Content = Ui.Row(ProfileUi.Dot(me, 18), name, Ui.Text("  ▾", 12, color: Ui.Res("InkSubtleBrush"), wrap: false));
+        System.Windows.Automation.AutomationProperties.SetName(_profileButton, $"Profile {me.Name}");
+        _profileButton.ToolTip = $"Profiles on this PC · {Profiles.CountLabel(ProfileHub.List)}";
+    }
+
+    /// <summary>"Manage profiles…": Settings, scrolled to the Profiles section.</summary>
+    public void OpenProfileSettings()
+    {
+        App.Current.ShowMain();
+        Go(SettingsTab);
+        if (PageFor(SettingsTab) is SettingsView settings) settings.ShowProfiles();
+    }
+
+    /// <summary>Opens the sign-in wizard; with checkNow an ID that is already signed in goes straight to its account check.</summary>
+    public void OpenAccountSetup(bool checkNow = false)
+    {
+        App.Current.ShowMain();
+        Go(SettingsTab);
+        if (PageFor(SettingsTab) is SettingsView settings) settings.OpenCloudWizard(checkNow);
     }
 
     private static void Detach(FrameworkElement e)

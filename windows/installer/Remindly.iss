@@ -5,6 +5,10 @@
 ; A previous version that is RUNNING is detected (its single-instance lock "Remindly.SingleInstance"),
 ; asked to save and close, replaced, and started again — no questions asked, so the same Setup serves
 ; a double-click install, a silent install and Remindly's own background auto-update.
+;
+; Profiles (one window per Google ID): every open profile is its own Remindly.exe. The first profile holds the
+; lock above; any profile is found by its process. "Remindly.exe --exit" closes every one of them, each notes that
+; it was open, and the "--updated" start after the install reopens the same set (hidden ones stay hidden).
 
 #define MyAppName "Remindly"
 #ifndef MyAppVersion
@@ -78,8 +82,9 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 ; Marker the app reads to know it was installed by Setup (→ its updates run the new Setup, not a file swap).
 Root: HKA; Subkey: "Software\Remindly"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Remindly"; ValueType: string; ValueName: "Version"; ValueData: "{#MyAppVersion}"
-; Start with Windows (the app's Settings → General toggle manages the same per-user value).
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Remindly"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Tasks: autostart; Flags: uninsdeletevalue
+; Start with Windows (Settings → Profiles manages the same per-user value). --autostart starts every profile marked
+; "Start with Windows", hidden in the notification area; with none marked yet it starts the first profile.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Remindly"; ValueData: """{app}\{#MyAppExeName}"" --autostart"; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent; Check: not WasRunningBefore
@@ -89,7 +94,8 @@ Type: files; Name: "{app}\Remindly.old.exe"
 
 [Code]
 const
-  // Held by every running Remindly (Local\Remindly.SingleInstance in SingleInstance.cs).
+  // Held by the first profile while it runs (Local\Remindly.SingleInstance in SingleInstance.cs). Other profiles hold
+  // "Remindly.SingleInstance.<id>"; RemindlyProcessRunning() below finds those by their process.
   RemindlyMutex = 'Remindly.SingleInstance';
 
 var
@@ -131,7 +137,7 @@ begin
   end;
 end;
 
-// 1) "Remindly.exe --exit" signals the running copy to save and close (it waits up to 20 s);
+// 1) "Remindly.exe --exit" signals every running profile to save and close (it waits up to 20 s);
 // 2) if it is still there, it is ended by force — every change is already saved to disk the moment it is made.
 function CloseRemindly(): Boolean;
 var
@@ -228,7 +234,7 @@ begin
     // The single-file exe unpacks native libraries to %TEMP%\.net\Remindly (a cache).
     DelTree(AddBackslash(GetEnv('TEMP')) + '.net\Remindly', True, True, True);
     if (not UninstallSilent()) and DirExists(ExpandConstant('{localappdata}\Remindly')) then
-      if MsgBox('Also delete your Remindly data (tasks, lists, calls, backups)?' + #13#10 +
+      if MsgBox('Also delete your Remindly data (tasks, lists, calls, backups — of every profile)?' + #13#10 +
                 '(Folder: ' + ExpandConstant('{localappdata}\Remindly') + ')' + #13#10#13#10 +
                 'Choose No to keep it for a later reinstall or the portable copy.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         DelTree(ExpandConstant('{localappdata}\Remindly'), True, True, True);

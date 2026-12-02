@@ -181,6 +181,73 @@ X10 ☐ ⚑ Notifications denied (from X2): set a 1-minute Alarm item. Record wh
       sound yes/no, card yes/no. (Android normally hides the full-screen card when notifications are
       off. The permission text says "alarms may still sound" — confirm or correct it.)
 
+## PF. WINDOWS PROFILES (2.23.0, issue #34) — one PC, TWO Google IDs: "first" and "second"
+
+Automated: the profile list, the cap, locks, folders, the one-ID rule, the reopen plan (Core tests with negative
+controls); the chip, the dialogs and Settings → Profiles open in CI; two profiles go through an update and an
+uninstall in CI. NOT automated: everything below — nobody has looked at these screens on a real PC yet.
+Persistence: act → verify → close + reopen → verify → restart Windows → verify.
+
+UPGRADE
+PF1 ☐ Update over 2.22 while signed in as "first". EXPECT: everything as before; a chip "Default ▾" beside the
+      sync state; title still "Remindly 2.23.0"; one tray icon without a dot. Settings → Profiles: "1 of 5".
+PF2 ☐ If Start with Windows was on in 2.22: Settings → Profiles shows it ticked for Default. Restart Windows:
+      Remindly starts hidden in the notification area as before.
+PF3 ☐ Look at the top bar in all four designs (Settings → Appearance), also with the window made narrow.
+      EXPECT: chip, sync chip and (if offered) "Update to v…" all visible; in a narrow window the chip shows the
+      dot and arrow only. ⚑ Not seen on a screen yet.
+
+SECOND PROFILE
+PF4 ☐ Chip → ＋ Add profile… → name "Work", pick a colour, leave "Start this profile with Windows" unticked →
+      Create and open. EXPECT: a second, empty Remindly window titled "Remindly 2.23.0 — Work" with a colour
+      stripe; the first window's title becomes "… — Default"; TWO tray icons, each with its colour dot.
+PF5 ☐ In Work: Sign in with Google → choose "second" in the browser. EXPECT: the login check runs (new account:
+      starts fresh; existing: downloads). Work shows "second"'s data only; Default still shows "first"'s.
+PF6 ☐ Hover both tray icons. EXPECT: "Remindly 2.23.0 · Default" and "Remindly 2.23.0 · Work" with the next reminder.
+PF7 ☐ Taskbar: note how the two windows are shown (one grouped button or two) and that the titles tell them apart.
+PF8 ☐ Start Remindly again from the Start menu. EXPECT: Default comes forward, no third window. Chip → Work:
+      Work comes forward.
+
+REMINDERS
+PF9 ☐ In Work set a task to ring in 2 minutes; nothing in Default. EXPECT: ONE card, with "W Work · <second>"
+      under its heading. Then one in each profile at the same minute: two cards side by side, not on top of each other.
+PF10 ☐ Close the Work window (it stays in the tray). Set-up as PF9. EXPECT: the Work card still shows.
+
+ONE GOOGLE ID, ONE PROFILE
+PF11 ☐ Add a third profile "Home", sign in there as "second". EXPECT: "This Google ID is already in use — <second>
+      is signed in to the Work profile…", Home is signed out again. "Go to Work" brings Work forward;
+      "Choose another ID" opens the browser again.
+PF12 ☐ In Default: Settings → Account & Sync → Sign out, then sign in as a THIRD Google ID. EXPECT: "Default belongs
+      to <first>", with "Open <third> in a new profile (recommended)" pre-selected. Continue. EXPECT: a new
+      profile named after the e-mail opens, already signed in, and runs its account check; Default is signed out
+      and its data is unchanged.
+
+SETTINGS → PROFILES
+PF13 ☐ Rename Work to "Office": chip, title, tray tooltip and the menu follow within a few seconds, in BOTH windows.
+PF14 ☐ Colour: pick another colour for Office: stripe, chip and tray dot follow.
+PF15 ☐ Create desktop shortcut for Office. Close Office completely (tray → Exit). Double-click the shortcut.
+      EXPECT: Office opens (not Default).
+PF16 ☐ Tick Start with Windows for Office only; restart Windows. EXPECT: only Office is running, hidden in the
+      tray. Tick it for Default too; restart: both, hidden.
+PF17 ☐ From Default: Remove Home. EXPECT: Home's window closes; the list shows one profile fewer; the folder is in
+      %LOCALAPPDATA%\Remindly\profiles\_removed\ without a "secure" folder. Remove is greyed out for Default and
+      for the window you are in.
+PF18 ☐ Add profiles until 5 of 5. EXPECT: ＋ Add profile is greyed out in Settings; from the chip menu it shows
+      "5 of 5 profiles in use" with Manage profiles / Close.
+
+UPDATE (needs a newer build to update to — e.g. the next beta)
+PF19 ☐ Default open, Office hidden in the tray. In Default: Update to v… → choose the version → confirm.
+      EXPECT: the dialog "Default and Office will save, close, update and reopen…"; after the update Default is
+      back on screen, Office is back hidden, ONE balloon "Remindly updated".
+PF20 ☐ Same with the PORTABLE copy (Remindly.exe from the zip's portable folder), two profiles open.
+PF21 ☐ Run a newer Setup by hand with two profiles open. EXPECT: both close, both come back.
+
+FAILURE PATHS
+PF22 ☐ Close everything. Open %LOCALAPPDATA%\Remindly\profiles.json in Notepad, replace the text with "x", save.
+      Start Remindly. EXPECT: it starts; the profiles are listed again (named after their folders); a file
+      profiles.json.broken-… is beside it; no data lost in any profile.
+PF23 ☐ Run: Remindly.exe --profile nothere. EXPECT: a message that the profile does not exist; nothing starts.
+
 ## LC. LOGIN CHECK (2.22.0, issue #32) — needs TWO Google IDs: "first" (has Remindly data) and "second"
 
 Automated: the decision table (all 9 cells), the upload gate, the set-aside copy, the alarm clean-up and the

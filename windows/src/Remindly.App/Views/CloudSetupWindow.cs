@@ -25,8 +25,13 @@ public sealed class CloudSetupWindow : Window
     private CancellationTokenSource? _checkRun;
     private LoginCheckResult? _check;
     private LoginChoice? _choice;
+    /// <summary>Dialog 3.4: "Open this ID in a new profile" is chosen instead of a login-check choice.</summary>
+    private bool _toNewProfile;
+    /// <summary>Dialog 3.3: the profile that already holds the Google ID that just signed in here.</summary>
+    private Profile? _clash;
+    private string? _clashEmail;
 
-    public CloudSetupWindow(CloudAccount cloud)
+    public CloudSetupWindow(CloudAccount cloud, bool checkNow = false)
     {
         _cloud = cloud;
         Title = "Remindly · Connect your devices";
@@ -41,6 +46,9 @@ public sealed class CloudSetupWindow : Window
         Render();
         if (cloud.Ready && cloud.Auth?.HasClient == true && !cloud.SignedIn)
             ContentRendered += StartBrowserSignIn;
+        // A new profile opened for an ID that is already signed in (dialog 3.4): go straight to its account check.
+        else if (checkNow && cloud.SignedIn)
+            ContentRendered += StartAccountCheck;
         Closed += (_, _) => { _signIn?.Cancel(); _checkRun?.Cancel(); };
     }
 
@@ -48,6 +56,12 @@ public sealed class CloudSetupWindow : Window
     {
         ContentRendered -= StartBrowserSignIn;
         await SignIn();
+    }
+
+    private async void StartAccountCheck(object? sender, EventArgs e)
+    {
+        ContentRendered -= StartAccountCheck;
+        await RunCheck();
     }
 
     private static Button Action(string name, Action action, bool primary = false)
@@ -63,7 +77,8 @@ public sealed class CloudSetupWindow : Window
         null => "Checking this Google ID",
         LoginOutcome.AskCopyOrBlank => "This Google ID has no Remindly data yet",
         LoginOutcome.AskMergeOrCloudOnly => "This Google ID already has Remindly data",
-        LoginOutcome.StopOtherAccount => "This PC's data belongs to " + Owner(),
+        // With several profiles the heading names this one: "Personal belongs to first.id@gmail.com".
+        LoginOutcome.StopOtherAccount => (ProfileHub.ShowsIdentity ? ProfileHub.Me.Name : "This PC's data") + " belongs to " + Owner(),
         LoginOutcome.NormalSync => "This PC already belongs to this Google ID",
         LoginOutcome.CheckFailed => "Could not check this account",
         _ => "Checking this Google ID",
@@ -77,11 +92,13 @@ public sealed class CloudSetupWindow : Window
         _body.Children.Add(Ui.Sub($"GOOGLE ACCOUNT  /  ACCOUNT CHECK  /  READY      Step {_step} of 3"));
         _body.Children.Add(Ui.H1(_step switch
         {
+            1 when _clash != null => "This Google ID is already in use",
             1 => "Your reminders, everywhere",
             2 => CheckHeading(),
             _ => "Account & Sync ready",
         }));
-        if (_step == 1)
+        if (_step == 1 && _clash != null) RenderClash();
+        else if (_step == 1)
         {
             _body.Children.Add(Ui.Sub("Sign in with the SAME Google account used by Remindly on your Android phone. " +
                 "Google opens in your system browser; Remindly never asks for your Google password."));
@@ -168,7 +185,14 @@ public sealed class CloudSetupWindow : Window
                 break;
             case LoginOutcome.StopOtherAccount:
                 _body.Children.Add(Ui.Sub($"You signed in as {email}."));
-                _body.Children.Add(Option(LoginChoice.SetAsideThenLink, "Keep separate (recommended)",
+                // Dialog 3.4: a different ID inside a profile is best opened in a profile of its own.
+                bool room = Profiles.CanAdd(ProfileHub.List);
+                var mine = ProfileHub.ShowsIdentity ? ProfileHub.Me.Name : "This profile";
+                var toNew = NewProfileOption($"Open {email} in a new profile" + (room ? " (recommended)" : ""),
+                    room ? $"{mine} stays exactly as it is." : $"{Profiles.Max} of {Profiles.Max} profiles are in use. Remove one in Settings → Profiles to use this.");
+                toNew.IsEnabled = room;
+                _body.Children.Add(toNew);
+                _body.Children.Add(Option(LoginChoice.SetAsideThenLink, "Keep separate here" + (room ? "" : " (recommended)"),
                     $"{Owner()}'s data is set aside in a backup. This PC then shows {email}'s data."));
                 _body.Children.Add(Option(LoginChoice.BackupAndMerge, $"Merge into {email}…",
                     "Asks once more. Cannot be undone after upload."));
@@ -196,25 +220,54 @@ public sealed class CloudSetupWindow : Window
         var option = new RadioButton
         {
             GroupName = "login-check",
-            IsChecked = _choice == value,
+            IsChecked = _choice == value && !_toNewProfile,
             Margin = new Thickness(0, 9, 0, 3),
             Content = Ui.Stack(Ui.Text(title, 14, FontWeights.SemiBold), Ui.Sub(hint)),
             Tag = value,
         };
         System.Windows.Automation.AutomationProperties.SetName(option, title);
-        option.Checked += (_, _) => { if (_choice != value) { _choice = value; Render(); } };
+        option.Checked += (_, _) => { if (_choice != value || _toNewProfile) { _choice = value; _toNewProfile = false; Render(); } };
         return option;
+    }
+
+    private RadioButton NewProfileOption(string title, string hint)
+    {
+        var option = new RadioButton
+        {
+            GroupName = "login-check",
+            IsChecked = _toNewProfile,
+            Margin = new Thickness(0, 9, 0, 3),
+            Content = Ui.Stack(Ui.Text(title, 14, FontWeights.SemiBold), Ui.Sub(hint)),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(option, title);
+        option.Checked += (_, _) => { if (!_toNewProfile) { _toNewProfile = true; Render(); } };
+        return option;
+    }
+
+    /// <summary>Dialog 3.3 — the same Google ID twice: this window is already signed out again.</summary>
+    private void RenderClash()
+    {
+        var other = _clash!;
+        _body.Children.Add(Ui.Text($"{_clashEmail ?? "This Google ID"} is signed in to the {other.Name} profile on this PC.", 14));
+        _body.Children.Add(Ui.Sub("Two profiles on one ID would ring every reminder twice, so this window is signed out again."));
+        _body.Children.Add(Ui.Row(
+            Action("Choose another ID", async () => { _clash = null; _clashEmail = null; await SignIn(); }),
+            Action($"Go to {other.Name}", () =>
+            {
+                if (!ProfileHub.Open(other.Id)) { _message = $"{other.Name} could not be opened. Details are in the log file."; Render(); return; }
+                Close();
+            }, primary: true)));
     }
 
     private void RenderChoiceButtons()
     {
         var go = Action("Continue", Continue, primary: true);
         // Case B has no pre-selected choice: Continue stays disabled until the person picks one.
-        go.IsEnabled = _choice != null;
+        go.IsEnabled = _choice != null || _toNewProfile;
         var row = Ui.Row(Action("Cancel sign-in", CancelSignIn), go);
         row.Margin = new Thickness(0, 10, 0, 0);
         _body.Children.Add(row);
-        if (_choice == null) _body.Children.Add(Ui.Sub("Choose one to continue."));
+        if (_choice == null && !_toNewProfile) _body.Children.Add(Ui.Sub("Choose one to continue."));
     }
 
     private void SelectClient()
@@ -246,8 +299,28 @@ public sealed class CloudSetupWindow : Window
         catch (Exception ex) { _message = ex.Message; }
         finally { _signIn = null; }
         if (!IsVisible) return;
+        if (signedIn && SameIdInAnotherProfile()) { _step = 1; Render(); return; }
         if (signedIn) await RunCheck();
         else Render();
+    }
+
+    /// <summary>
+    /// Dialog 3.3: one Google ID lives in one profile. When another profile (open or closed) already holds the ID that
+    /// just signed in, this window is signed out again before anything is checked or linked.
+    /// </summary>
+    private bool SameIdInAnotherProfile()
+    {
+        var email = _cloud.Email;
+        var owner = ProfileHub.ClaimAccount(_cloud.Auth?.Uid, email);
+        if (owner == null) return false;
+        try { _cloud.SignOut(); }
+        catch (Exception ex) { Log.Error("Profiles: signing out after the same-ID check failed", ex); }
+        _clash = owner;
+        _clashEmail = email;
+        _check = null;
+        _choice = null;
+        _message = null;
+        return true;
     }
 
     /// <summary>Runs the login check; cases A and C continue by themselves, the others are shown.</summary>
@@ -259,6 +332,7 @@ public sealed class CloudSetupWindow : Window
         _step = 2;
         _check = null;
         _choice = null;
+        _toNewProfile = false;
         _message = null;
         Render();
         try
@@ -267,6 +341,8 @@ public sealed class CloudSetupWindow : Window
             if (run.IsCancellationRequested || !IsVisible) return;
             _check = result;
             _choice = LoginCheck.Preselected(result.Outcome);
+            // Dialog 3.4: with room for another profile, "Open this ID in a new profile" is the pre-selected choice.
+            _toNewProfile = result.Outcome == LoginOutcome.StopOtherAccount && Profiles.CanAdd(ProfileHub.List);
             if (result.Outcome is LoginOutcome.StartFresh or LoginOutcome.Download)
             {
                 Finish(LoginChoice.LinkOnly);
@@ -286,6 +362,7 @@ public sealed class CloudSetupWindow : Window
 
     private void Continue()
     {
+        if (_check != null && _toNewProfile) { OpenInNewProfile(); return; }
         if (_check == null || _choice is not LoginChoice choice) return;
         // Merging another account's data into this one is the only step that cannot be taken back: ask once more.
         if (_check.Outcome == LoginOutcome.StopOtherAccount && choice == LoginChoice.BackupAndMerge &&
@@ -295,6 +372,30 @@ public sealed class CloudSetupWindow : Window
                 MessageBoxResult.Cancel) != MessageBoxResult.OK)
             return;
         Finish(choice);
+    }
+
+    /// <summary>Dialog 3.4, first choice: the ID that just signed in gets a profile of its own; this one is left as it was.</summary>
+    private void OpenInNewProfile()
+    {
+        var email = _cloud.Email;
+        try
+        {
+            var created = _cloud.MoveSignInToNewProfile();
+            if (!ProfileHub.Open(created.Id, cloudSetup: true))
+            {
+                Ui.Info($"The profile {created.Name} was created for {email}, but its window could not be opened. Open it from the profile menu.");
+            }
+            else App.Current.Main.Snack($"{email} now opens in its own profile, {created.Name}. {ProfileHub.Me.Name} was not changed.");
+            Close();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Profiles: opening the signed-in ID in a new profile failed; nothing was changed", ex);
+            _message = "The new profile could not be created: " + ex.Message;
+            ProfileHub.Refresh();
+            _toNewProfile = false;
+            Render();
+        }
     }
 
     private void Finish(LoginChoice choice)
@@ -347,6 +448,7 @@ public sealed class CloudSetupWindow : Window
         catch (Exception ex) { Log.Error("Sign-out after a cancelled account check failed", ex); }
         _check = null;
         _choice = null;
+        _toNewProfile = false;
         _step = 1;
         _message = "Signed out. Nothing was uploaded and this PC's data was not changed.";
         Render();

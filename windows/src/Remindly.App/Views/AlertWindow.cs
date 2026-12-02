@@ -84,6 +84,18 @@ public sealed class AlertWindow : Window
 
         var body = new StackPanel();
         body.Children.Add(Ui.Columns("*,Auto", Ui.Text(kindLabel, 12, FontWeights.SemiBold, Ui.Res("AccentInkBrush")), close));
+        // Profiles (design D3, 3.6): once a second profile exists every reminder card names its profile — "W Work · second.id@gmail.com".
+        if (ProfileHub.ShowsIdentity)
+        {
+            var me = ProfileHub.Me;
+            var line = Ui.Text(Profiles.IdentityLine(me), 12.5, FontWeights.SemiBold, wrap: false);
+            var identity = Ui.Row(ProfileUi.Dot(me, 18), line);
+            identity.Margin = new Thickness(0, 0, 0, 6);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(identity, "alert-profile");
+            System.Windows.Automation.AutomationProperties.SetName(identity, "Profile " + Profiles.IdentityLine(me));
+            body.Children.Add(identity);
+            Title = $"Remindly reminder — {me.Name}";
+        }
         body.Children.Add(Ui.Text(alert.Title, 17, FontWeights.SemiBold));
         if (!string.IsNullOrWhiteSpace(alert.Body)) body.Children.Add(Ui.Sub(alert.Body));
         body.Children.Add(Ui.Sub("Due " + Clock.FormatDayTime(alert.FireAt)));
@@ -106,13 +118,20 @@ public sealed class AlertWindow : Window
         _ringStop.Tick += (_, _) => StopSound();
     }
 
-    /// <summary>Stacks the cards upwards from the bottom-right corner of the work area.</summary>
+    /// <summary>
+    /// Stacks the cards upwards from the bottom-right corner of the work area. Each open profile is its own program,
+    /// so each gets its own column (the first on the right, the next to its left) and two profiles never cover each other.
+    /// </summary>
     public void PlaceAt(int slot)
     {
         var wa = SystemParameters.WorkArea;
         UpdateLayout();
         double h = ActualHeight > 0 ? ActualHeight : 190;
-        Left = wa.Right - Width - 8;
+        // The column is the profile's fixed place in the list of profiles (not among the open ones), so opening or
+        // closing another profile never moves a column onto a card that is showing. On a screen too narrow for that
+        // many columns they move closer together, so no two profiles ever share one spot.
+        var (column, columns) = ProfileHub.AlertColumns();
+        Left = Profiles.AlertLeft(wa.Left, wa.Right, Width, column, columns);
         Top = Math.Max(wa.Top, wa.Bottom - (h + 4) * (slot + 1) - 8);
     }
 

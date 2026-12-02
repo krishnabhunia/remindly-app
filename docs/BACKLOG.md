@@ -189,6 +189,80 @@ Google console check (01-Dec-2026, read in the browser, nothing changed): Audien
 
 ---
 
+## Approved request — Windows profiles: one window per Google ID (2 December 2026, unreleased PR, issue #34)
+
+Krishna (30-Nov-2026): "for Windows and MAC OS we can have multiple remindly windows logged in with different IDs, am I right? Pls prepare a plan and design". On 2-Dec-2026, after 2.22.0 (login check) was released and he could not find a second window in it: "all designs approve, can you implement everything for all the 4 designs you shown me." That is the build trigger for design D3 (this entry) and design D4 (Android account switcher, its own PR). D1 is replaced by D3; D2 is released. Approved decisions: 1a profiles (one process and window per Google ID), 2a at most 5, 3a the same Google ID is blocked in a second profile, 4a Start with Windows per profile and off for a new one, 5a one tray icon per open profile with a colour dot, 7a macOS stays reserved with the profile rules in the shared core, 8a issue + `cld-` PR, 14a the first profile is called "Default", 15a a removed profile's folder is kept 30 days, 16a a "Create desktop shortcut" button per profile, 20a one PR per design. Version: automatic from the PR title (feature → 2.23.0).
+
+WHY IT WAS NOT POSSIBLE BEFORE (read in 2.22.0): `Program.Main` took one lock for the whole Windows session (`Local\Remindly.SingleInstance`), so a second start only brought the first window forward; `AppPaths.DataRoot` was one folder; `AppState.Current` and the saved Google session (`secure\session.bin`) were one per process.
+
+THE RULES: a profile is a folder plus a lock. The first profile is `%LOCALAPPDATA%\Remindly\` itself (nothing moves on upgrade); every other profile is `profiles\<id>\` with its own data, backups, `secure\session.bin` and log. `profiles.json` (shared) holds id, name, colour, Start with Windows and the Google ID each profile is signed in to. One lock per profile: the first keeps the 2.22 names, the others add `.<id>`. `updates\` stays shared.
+
+| SrNo. | What was built | Files |
+|---|---|---|
+| 1 | Profile rules with no IO: list, cap 5, ids, names, colours, one-ID rule, lock names, folders, removed-folder expiry, start-with-Windows plan, reopen plan | new `windows/src/Remindly.Core/Profiles.cs` |
+| 2 | `profiles.json` and `reopen.json` under one cross-process file lock; damaged file kept aside; removed folders moved and purged after 30 days | `Remindly.Core/Profiles.cs` (`ProfileStore`) |
+| 3 | Shared folder vs profile folder (`BaseRoot`, `DataRoot`, `SelectProfile`); `updates\` shared | `Remindly.Core/Storage.cs` |
+| 4 | Start routing: `--profile <id>`, `--autostart`, `--cloud-setup`; `--exit` closes every profile; the first start after an update reopens the noted set | `Remindly.App/Program.cs` |
+| 5 | One lock and one pair of signals per profile | `Remindly.App/Services/SingleInstance.cs` |
+| 6 | What this window knows about profiles, and every action of the menu and Settings | new `Remindly.App/Services/ProfileHub.cs` |
+| 7 | Profile chip, colour stripe, title; "Manage profiles…" | `MainWindow.xaml`, `MainWindow.xaml.cs` |
+| 8 | Profile menu, Add profile (3.1), limit (3.2), update-all (3.5), Rename | new `Remindly.App/Views/ProfileDialogs.cs` |
+| 9 | Settings → Profiles; Start with Windows moved there from General | `Remindly.App/Views/SettingsView.cs` |
+| 10 | Same ID twice (3.3); a different ID opens in a new profile (3.4) | `Views/CloudSetupWindow.cs`, `Services/CloudAccount.cs` |
+| 11 | Tray icon with colour dot; tooltip, balloon and menu name the profile | `Services/TrayService.cs` |
+| 12 | Reminder card names its profile (3.6); one column of cards per open profile | `Views/AlertWindow.cs` |
+| 13 | Update: one update lock, other profiles' data backed up, every open profile closed and reopened | `Services/UpdateCoordinator.cs`, `App.xaml.cs` |
+| 14 | Run entry `--autostart`; desktop shortcut per profile | `Services/InstallInfo.cs`, `windows/installer/Remindly.iss` |
+| 15 | CI: profile checks in the UI smoke test; two profiles through update and uninstall | `Services/SmokeTest.cs`, `.github/scripts/test-windows.ps1` |
+
+⚑ BEHAVIOUR CHANGES (1 to 5 announced in the design and approved; 6 to 9 were found while building and are stated here before any release):
+1. Starting Remindly for a different profile opens a new window. Starting the same profile again brings its window forward.
+2. The window title becomes "Remindly x.y.z — <profile name>" once a second profile exists (unchanged with one).
+3. An update or Setup closes every open profile and reopens the same set; hidden ones come back hidden.
+4. One tray icon per open profile; with two or more profiles each carries a colour dot and the tooltip names the profile.
+5. A profile applies to the whole window: its data, its sign-in, its reminders.
+6. Settings: "Start with Windows" moved from General to Profiles (one switch per profile), so the same setting is not shown twice. General keeps a line pointing there. The Windows start-up entry now reads `Remindly.exe --autostart` and starts every profile that has the switch on; an entry written by 2.22 or by Setup is taken as "start the first profile".
+7. Login check dialog F (this PC's data belongs to another Google ID) has three choices instead of two: "Open <e-mail> in a new profile" (pre-selected when there is room), "Keep separate here" (the 2.22 set-aside) and "Merge into <e-mail>…". At 5 of 5 the first choice is disabled and "Keep separate here" is pre-selected.
+8. The profile chip is always shown, also with one profile (it reads "Default"). It is the way to add the second profile.
+9. Uninstall asks about deleting the data "of every profile" (same folder as before, which now holds them all).
+
+THREE COMPANIONS
+- Exception handling: a damaged `profiles.json` is copied to `profiles.json.broken-<time>` and the profiles are rebuilt from their folders (their names become the folder names; data is untouched). A profile folder that cannot be opened shows a message and Remindly ends; no blank profile is started over it. `--profile` naming a profile that is not on the list shows a message and ends. A list that cannot be saved leaves the previous one in place and the action reports why. If moving the sign-in to a new profile fails, the half-made profile and its folder are removed again.
+- Logging: `Log.Error` on every guard (same ID refused, profile start refused, folder not opened, list unreadable, remove stopped, update lock held, backup of another profile failed, shortcut failed). Each profile writes its own `remindly.log` in its own folder; the start-up line carries `profile=<id>`. Profile changes are logged as `Profiles: …`.
+- Tests: `ProfilesTests.cs` — 84 Core test cases (rules and store); 316 Core tests in total. Negative controls run by breaking each rule in turn: cap off, one-ID rule off, one lock for all, one folder for all, first profile removable, title always naming the profile; each made its test fail. End-state test in the words of the request: "with Personal and Work open, a reminder due in Work shows once, labelled Work", with a negative control showing the same reminder in two folders does show twice. UI smoke test: chip in all four designs, title, exactly one Profiles section, Add profile, Rename, limit and update-all dialogs, card label, cap, removal. Installer test: two profiles as two processes, a second start of the same profile adds none, Setup closes both and reopens both, uninstall asks both to save and close.
+
+AS BUILT, DIFFERENT FROM THE DRAWING: listed in section 7 of `docs/design/remindly-2.21.0.D3-design.html`.
+
+REVIEW ROUND 1 (automated review of PR #35, 2-Dec-2026; security review: no findings). Four findings, each checked against the code, all four real, all fixed:
+
+| SrNo. | Finding | Root cause | Fix | Test |
+|---|---|---|---|---|
+| 1 | With five profiles on a 1366-wide screen the fourth and fifth profile's reminder cards landed on the same spot, one hiding the other | Each column was `right − n × card width`, then clamped to the left edge | `Profiles.AlertLeft`: when the columns do not fit they move closer together, so every open profile keeps a place of its own | `ReminderColumns_OnANarrowScreen_NeverShareOneSpot` (fails with the old clamp) |
+| 2 | "Continue with Google" while already signed in, then cancelled: the profile lost its hold on the Google ID, so another profile could sign in to it | The hold was released whenever the app was "not signed in", which is also true for a moment while a sign-in is under way | Released only when the saved sign-in is really gone (`Profiles.ShouldReleaseAccount`) | `GoogleId_IsGivenUpOnlyWhenTheSavedSignInIsGone` |
+| 3 | Portable rollback from a profile other than the first to a build from before profiles: that build reads the first profile's data, where "auto update off" was not set, so it could update itself again at once | The chosen version and the safeguard were saved in the profile that started the rollback only | For a target without profiles every other profile is closed first, and the choice is also written into the first profile's file (`DataStore.StageVersionChangeIn`); if the rollback then fails the closed profiles are reopened. The confirmation says that the older version opens the first profile only | `RollbackFromAnotherProfile_IsAlsoSavedWhereTheOldBuildReads` and two more |
+| 4 | A profile named CON, AUX, NUL, COM1… got a folder Windows cannot create; the profile could never open and used up a slot | The id was the name in lower case | Such names get the id `profile-con`, `profile-com1`…; device names are not valid ids | `NewId_NeverUsesAWindowsDeviceName` (6 names), `DeviceNames_AreNotValidIds_…` |
+
+REVIEW ROUND 2 (re-review of the fixes, 2-Dec-2026). Three findings, each checked against the code, all three real, all fixed:
+
+| SrNo. | Finding | Root cause | Fix | Test |
+|---|---|---|---|---|
+| 5 | Work alone showed a reminder card in the first column; Default was opened later, took the first column too and could cover it | A profile's column was its place among the profiles that are open at that moment | The column is the profile's fixed place in the list of profiles (`Profiles.AlertSlot`); cards on screen are re-placed at once when a profile is added or removed | `ReminderColumn_IsTheProfilesFixedPlace_NotItsPlaceAmongOpenProfiles` |
+| 6 | Ticking "Include beta updates" during a download let go of the update lock while the download went on, so another profile could start an update into the same folder | The channel change released the lock unconditionally | The lock is kept while a download runs or a file waits to be installed (`Profiles.MayReleaseUpdateLock`) | `UpdateLock_IsKeptWhileADownloadRuns_OrAFileWaitsToInstall` |
+| 7 | Remove: the folder was moved away and its saved sign-in deleted before the list was saved; if the save failed, the profile stayed on the list with an empty folder | Order of the steps | The list is saved first after the move; if that fails the folder is moved back (`ProfileStore.MoveBack`). The saved sign-in is deleted only after the removal is final | `RemoveThatCannotBeSaved_PutsTheFolderBack_WithItsSignIn` and two more |
+
+REVIEW ROUND 3 (2-Dec-2026). One finding, checked against the code, real, fixed:
+
+| SrNo. | Finding | Root cause | Fix | Test |
+|---|---|---|---|---|
+| 8 | Two profile names that differ only in characters a file name cannot hold ("Work/Home", "Work:Home") shared one desktop shortcut: the second replaced the first, and removing either profile deleted it | The shortcut file was chosen and deleted by name alone | A shortcut is reused or deleted only when it really starts that profile (its target and `--profile` argument are read); a name that is taken by something else gets " (2)", " (3)"… | `Shortcut_TwoNamesThatGiveTheSameFileName_GetDifferentFiles`, `Shortcut_BelongsToTheProfileItStarts_…` |
+
+KNOWN LIMITS (not fixed here)
+1. The one-ID rule looks at which profile is SIGNED IN to an ID. A profile that signed out keeps that ID's data on this PC and still shows its reminders; if the same ID is then signed in to another profile, both show them. Signing the first profile in again is refused with "already in use". Open question 28.
+2. Update settings (Auto update, beta, pinned version) are per profile; the program is shared. A pin set in one profile does not stop another profile from offering a newer version.
+3. Setup's "Start with Windows" task rewrites the start-up entry on every update when it was ticked at install time, as in 2.22. With every profile switched off this marks the first profile again.
+4. `Remindly.exe --exit` closes the profiles on the list and those whose folders exist. A profile started with another `--data-dir` (tests only) is found by Setup through its process and ended by force.
+5. Not verified on a real PC: two real Google sign-ins, the tray icons and their colour dots, the taskbar, an update with two profiles open, a restart of Windows, the desktop shortcut, how the top bar looks with the chip in each design. CI ran the code paths; nobody has looked at the screens. DEVICE-CHECKLIST section PF.
+
 ## NOTE — clock drift in old dates (recorded 08-Aug-2026, Krishna's decision: leave dates, add this note)
 Entries logged before v1.83 carry dates up to 17-Aug-2026 because an earlier session ran on a
 drifted clock. The ORDER of entries is authoritative; the calendar dates before v1.83 are not.

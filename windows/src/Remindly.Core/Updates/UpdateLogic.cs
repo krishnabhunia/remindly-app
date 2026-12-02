@@ -130,6 +130,16 @@ public static class UpdateLogic
     public static bool RequiresLegacyAutoCheckOff(string current, string target, bool portableMode) =>
         portableMode && CompareVersions(target, current) < 0;
 
+    /// <summary>The first version with profiles (one window per Google ID).</summary>
+    public const string FirstProfilesVersion = "2.23.0";
+
+    /// <summary>
+    /// False for a version from before profiles existed. Such a build knows one data folder only (the first
+    /// profile's), ignores --profile, and cannot reopen the other profiles.
+    /// </summary>
+    public static bool SupportsProfiles(string version) =>
+        (ParseVersion(version) ?? new Version(0, 0, 0)) >= new Version(2, 23, 0);   // a beta of 2.23.0 counts: it is built from that code
+
     public static string ZipName(Version v) => $"Remindly-Windows-{v.ToString(3)}.zip";
 
     public static string SetupName(Version v) => $"Remindly-Setup-{v.ToString(3)}.exe";
