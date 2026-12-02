@@ -127,9 +127,10 @@ public sealed class AlertWindow : Window
         var wa = SystemParameters.WorkArea;
         UpdateLayout();
         double h = ActualHeight > 0 ? ActualHeight : 190;
-        int column = ProfileHub.ShowsIdentity ? ProfileHub.AlertColumn() : 0;
-        double left = wa.Right - Width - 8 - column * (Width + 4);
-        Left = Math.Max(wa.Left, left);
+        // The column and the number of columns come from the profiles that are open right now; on a screen too narrow
+        // for that many columns they move closer together, so no two profiles ever share one spot.
+        var (column, columns) = ProfileHub.ShowsIdentity ? ProfileHub.AlertColumns() : (0, 1);
+        Left = Profiles.AlertLeft(wa.Left, wa.Right, Width, column, columns);
         Top = Math.Max(wa.Top, wa.Bottom - (h + 4) * (slot + 1) - 8);
     }
 

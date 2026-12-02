@@ -625,6 +625,11 @@ public sealed class SettingsView : ScrollViewer, IPage
                     "Back up data and install exactly this release? The application will restart." +
                     (rollback && !InstallInfo.IsInstalledMode()
                         ? "\n\nAutomatic update checks will be disabled in the older portable version to preserve your choice."
+                        : "") +
+                    // A build from before profiles opens the first profile only; the others stay on this PC untouched.
+                    (!UpdateLogic.SupportsProfiles(chosen.Release.DisplayVersion) && ProfileHub.List.Count > 1
+                        ? $"\n\nVersion {chosen.Release.DisplayVersion} has no profiles: only the first profile ({ProfileHub.List[0].Name}) opens until you update again. " +
+                          "The other profiles stay on this PC and come back with the next update."
                         : ""),
                     rollback ? "Confirm rollback" : "Confirm selected update",
                     MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;

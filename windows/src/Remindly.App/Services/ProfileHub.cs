@@ -79,11 +79,15 @@ public static class ProfileHub
         return ids.Distinct().ToList();
     }
 
-    /// <summary>Where this profile's reminder cards stack: one column per open profile, so two windows never cover each other.</summary>
-    public static int AlertColumn()
+    /// <summary>Where this profile's reminder cards stack: (this profile's column, how many profiles are open).</summary>
+    public static (int Column, int Columns) AlertColumns()
     {
-        try { return Math.Max(0, OpenProfiles().FindIndex(p => p.Id == Id)); }
-        catch { return 0; }
+        try
+        {
+            var open = OpenProfiles();
+            return (Math.Max(0, open.FindIndex(p => p.Id == Id)), Math.Max(1, open.Count));
+        }
+        catch { return (0, 1); }
     }
 
     // ---- opening ----
