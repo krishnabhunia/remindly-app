@@ -133,6 +133,38 @@ public class ProfileRulesTests
         Assert.Equal(expected, id);
     }
 
+    /// <summary>Review finding (PR #35): a profile named after a Windows device ("CON", "COM1") got a folder that cannot exist.</summary>
+    [Theory]
+    [InlineData("CON", "profile-con")]
+    [InlineData("aux", "profile-aux")]
+    [InlineData("Nul", "profile-nul")]
+    [InlineData("PRN", "profile-prn")]
+    [InlineData("COM1", "profile-com1")]
+    [InlineData("lpt9", "profile-lpt9")]
+    public void NewId_NeverUsesAWindowsDeviceName(string name, string expected)
+    {
+        var r = Profiles.Add(Profiles.Normalize(null), name, null, false, 1);
+        Assert.True(r.Ok);
+        Assert.Equal(expected, r.Profile!.Id);
+        Assert.Equal(name, r.Profile.Name);            // the name on screen is still what was typed
+        Assert.False(Profiles.IsReservedFolderName(r.Profile.Id));
+        Assert.True(Profiles.IsValidId(r.Profile.Id));
+    }
+
+    [Fact]
+    public void DeviceNames_AreNotValidIds_ButOrdinaryNamesThatLookAlikeAre()
+    {
+        foreach (var bad in new[] { "con", "prn", "aux", "nul", "com1", "com9", "lpt1" }) Assert.False(Profiles.IsValidId(bad), bad);
+        // Negative control: these are ordinary folder names and stay as typed.
+        foreach (var fine in new[] { "console", "com", "com10", "comx", "lpt", "null", "work" })
+        {
+            Assert.True(Profiles.IsValidId(fine), fine);
+            Assert.Equal(fine, Profiles.NewId(fine, Array.Empty<string>()));
+        }
+        // A hand-edited list naming a device is dropped instead of leaving a profile that can never open.
+        Assert.Equal(new[] { "default", "work" }, Profiles.Normalize(new[] { new Profile { Id = "con" }, new Profile { Id = "work" } }).Select(p => p.Id));
+    }
+
     [Fact]
     public void NewId_AvoidsIdsInTheListAndFoldersLeftOnDisk()
     {
@@ -266,6 +298,48 @@ public class ProfileRulesTests
         Assert.Equal("second.id@gmail.com · open", Profiles.RowStatus(list[1], "default", open: true));
         Assert.Equal("not signed in · closed", Profiles.RowStatus(list[2], "default", open: false));
         Assert.Equal("3 of 5", Profiles.CountLabel(list));
+    }
+
+    // ---- reminder cards of several profiles ----
+
+    [Fact]
+    public void ReminderColumns_OnAWideScreen_SitSideBySide()
+    {
+        // 2560 wide, cards 380 with a 4 gap: every profile has a full column of its own, right to left.
+        var lefts = Enumerable.Range(0, 5).Select(c => Profiles.AlertLeft(0, 2560, 380, c, 5)).ToList();
+        Assert.Equal(new double[] { 2172, 1788, 1404, 1020, 636 }, lefts);
+        // Three profiles on a 1920 screen: full columns too.
+        Assert.Equal(new double[] { 1532, 1148, 764 }, Enumerable.Range(0, 3).Select(c => Profiles.AlertLeft(0, 1920, 380, c, 3)));
+    }
+
+    /// <summary>Review finding (PR #35): on a 1366-wide screen the fourth and fifth profile were both clamped to the left edge.</summary>
+    [Fact]
+    public void ReminderColumns_OnANarrowScreen_NeverShareOneSpot()
+    {
+        var lefts = Enumerable.Range(0, 5).Select(c => Profiles.AlertLeft(0, 1366, 380, c, 5)).ToList();
+        Assert.Equal(5, lefts.Distinct().Count());
+        Assert.All(lefts, l => Assert.InRange(l, 0, 1366 - 380));
+        Assert.Equal(978, lefts[0]);                       // the first column is where a single profile's cards always were
+        // Each column is far enough from the next for its card to stay recognisable (here 244 of 380 wide).
+        for (int i = 1; i < lefts.Count; i++) Assert.True(lefts[i - 1] - lefts[i] >= 200, $"columns {i - 1} and {i} are {lefts[i - 1] - lefts[i]} apart");
+        // Two profiles on the same screen still get full columns.
+        Assert.Equal(594, Profiles.AlertLeft(0, 1366, 380, 1, 2));
+    }
+
+    [Fact]
+    public void ReminderColumns_OneProfile_IsWhereCardsAlwaysWere()
+    {
+        Assert.Equal(1920 - 380 - 8, Profiles.AlertLeft(0, 1920, 380, 0, 1));
+        Assert.Equal(100, Profiles.AlertLeft(100, 400, 380, 0, 1));     // a screen narrower than a card: stay on it
+        Assert.Equal(100, Profiles.AlertLeft(100, 400, 380, 3, 5));
+    }
+
+    /// <summary>Review finding (PR #35): a cancelled re-sign-in freed the profile's Google ID for another profile.</summary>
+    [Fact]
+    public void GoogleId_IsGivenUpOnlyWhenTheSavedSignInIsGone()
+    {
+        Assert.False(Profiles.ShouldReleaseAccount(hasSavedSession: true));    // signing in again, cancelled or failed: still this profile's ID
+        Assert.True(Profiles.ShouldReleaseAccount(hasSavedSession: false));    // signed out
     }
 
     // ---- folders ----
@@ -606,6 +680,59 @@ public class ProfileStoreTests : IDisposable
         Assert.Throws<ArgumentException>(() => ProfileStore.MoveToRemoved("default", DateTime.Now));
         Assert.Throws<ArgumentException>(() => ProfileStore.MoveToRemoved("..", DateTime.Now));
         Assert.Null(ProfileStore.MoveToRemoved("never-existed", DateTime.Now));
+    }
+
+    // ---- rolling back to a build from before profiles (review finding, PR #35) ----
+
+    [Theory]
+    [InlineData("2.22.0", false)]
+    [InlineData("2.14.0", false)]
+    [InlineData("2.22.0-beta013", false)]
+    [InlineData("2.23.0", true)]
+    [InlineData("2.23.0-beta001", true)]
+    [InlineData("3.0.0", true)]
+    public void OnlyBuildsFrom223_KnowProfiles(string version, bool expected) =>
+        Assert.Equal(expected, Remindly.Core.Updates.UpdateLogic.SupportsProfiles(version));
+
+    [Fact]
+    public void RollbackFromAnotherProfile_IsAlsoSavedWhereTheOldBuildReads()
+    {
+        // The first profile has auto update on and its own tasks; the Work profile starts the rollback.
+        var first = new RemindlyData();
+        first.Items.Add(new Item { Id = 1, Tab = Tab.TASKS, Title = "personal task" });
+        DataStore.Save(first);
+        Assert.True(DataStore.Load().Settings.UpdateAutoCheck);
+        var firstFile = AppPaths.DataFile;
+        AppPaths.SelectProfile("work");
+
+        DataStore.StageVersionChangeIn(firstFile, "2.14.0", autoCheckOff: true);
+
+        AppPaths.SelectProfile(null);
+        var after = DataStore.Load();
+        Assert.False(after.Settings.UpdateAutoCheck);                         // the old build must not update itself straight back
+        Assert.Equal("2.14.0", after.Settings.UpdatePendingPinnedVersion);
+        Assert.Equal("personal task", Assert.Single(after.Items).Title);      // nothing else in the file changed
+    }
+
+    [Fact]
+    public void RollbackStaging_KeepsAutoUpdateWhenTheOldBuildDoesNotNeedItOff_AndWorksWithoutAFile()
+    {
+        var file = Path.Combine(_dir, "remindly-data.json");
+        Assert.False(File.Exists(file));
+        DataStore.StageVersionChangeIn(file, "2.22.0", autoCheckOff: false);
+        var d = Json.Deserialize(File.ReadAllText(file))!;
+        Assert.True(d.Settings.UpdateAutoCheck);
+        Assert.Equal("2.22.0", d.Settings.UpdatePendingPinnedVersion);
+    }
+
+    [Fact]
+    public void RollbackStaging_StopsWhenTheFirstProfilesFileCannotBeRead()
+    {
+        Directory.CreateDirectory(_dir);
+        var file = Path.Combine(_dir, "remindly-data.json");
+        File.WriteAllText(file, "{ not json");
+        Assert.ThrowsAny<Exception>(() => DataStore.StageVersionChangeIn(file, "2.14.0", autoCheckOff: true));
+        Assert.Equal("{ not json", File.ReadAllText(file));                   // left exactly as it was
     }
 
     [Fact]

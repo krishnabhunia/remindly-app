@@ -319,6 +319,10 @@ public sealed class UpdateCoordinator
         bool hidden = Application.Current.MainWindow is not { IsVisible: true };
         bool attemptedStagePin = false;
         bool replacedPortable = false;
+        // A build from before profiles reads the first profile's data only and cannot reopen the others.
+        var target = _pendingVersionPin ?? Last?.Release?.DisplayVersion ?? "";
+        bool preProfiles = target.Length > 0 && !UpdateLogic.SupportsProfiles(target);
+        var closedForRollback = new List<string>();
         string? originalPortable = null;
         string? previousPortable = null;
         try
@@ -357,7 +361,27 @@ public sealed class UpdateCoordinator
             previousPortable = old;
             replacedPortable = true;
             attemptedStagePin = true;
+            bool legacyAutoCheckOff = UpdateLogic.RequiresLegacyAutoCheckOff(UpdateService.CurrentDisplayVersion, target, portableMode: true);
             StageSelectedVersionPin();
+            if (preProfiles)
+            {
+                // Rolling back to a build without profiles: it starts as the first profile and reads the first profile's
+                // data file. So every other profile is closed first (each saves), and when this window is not the first
+                // profile the chosen version and "auto update off" are written into the first profile's file as well —
+                // otherwise that build could update itself again at once and undo the rollback.
+                var others = ProfileHub.OpenProfiles().Where(p => p.Id != ProfileHub.Id).Select(p => p.Id).ToList();
+                if (others.Count > 0)
+                {
+                    closedForRollback.AddRange(others);
+                    if (!SingleInstance.RequestExit(others, TimeSpan.FromSeconds(20)))
+                        throw new InvalidOperationException("Another Remindly profile did not close. Close the other Remindly windows and try again");
+                }
+                if (ProfileHub.Id != Profiles.DefaultId)
+                {
+                    DataStore.StageVersionChangeIn(Path.Combine(AppPaths.BaseRoot, Path.GetFileName(AppPaths.DataFile)), target, legacyAutoCheckOff);
+                    Log.Info($"Rollback to {target} (no profiles): the choice was also saved for the first profile");
+                }
+            }
             // Profiles: the new copy waits until every old copy is gone, then reopens the profiles that noted themselves.
             // It always starts as the first profile (no --profile), which is the one that reads the notes.
             App.Current.NoteForReopen();
@@ -407,6 +431,17 @@ public sealed class UpdateCoordinator
                     Log.Error("Could not restore the old portable executable", restoreError);
                     recovery = " Restore the previous executable manually from " + previousPortable + ".";
                 }
+            }
+            // Profiles that were closed for a rollback which then failed come back, from the restored program.
+            if (closedForRollback.Count > 0)
+            {
+                try
+                {
+                    var notes = ProfileStore.TakeReopen(ProfileHub.List, Clock.NowMs());
+                    foreach (var id in closedForRollback)
+                        ProfileHub.Launch(id, tray: notes.FirstOrDefault(n => n.Id == id)?.Hidden ?? false);
+                }
+                catch (Exception reopenError) { Log.Error("The profiles closed for the failed rollback could not be reopened", reopenError); }
             }
             Log.Error("Applying the update failed", ex);
             SetStatus("Could not install the selected version: " + ex.Message + "." + recovery);

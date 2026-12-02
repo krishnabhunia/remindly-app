@@ -102,10 +102,18 @@ public static class Profiles
         return result;
     }
 
+    /// <summary>Names Windows keeps for devices: a folder called "con" or "com1" cannot be created.</summary>
+    public static bool IsReservedFolderName(string? name)
+    {
+        var n = (name ?? "").Trim().ToLowerInvariant();
+        if (n is "con" or "prn" or "aux" or "nul") return true;
+        return n.Length == 4 && (n.StartsWith("com") || n.StartsWith("lpt")) && char.IsDigit(n[3]);
+    }
+
     public static bool IsValidId(string? id)
     {
         if (string.IsNullOrEmpty(id) || id.Length > 32) return false;
-        if (id == RemovedFolder) return false;
+        if (id == RemovedFolder || IsReservedFolderName(id)) return false;
         if (!(id[0] is >= 'a' and <= 'z' or >= '0' and <= '9')) return false;
         return id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-');
     }
@@ -164,6 +172,8 @@ public static class Profiles
         var stem = sb.ToString().Trim('-');
         if (stem.Length > 20) stem = stem[..20].Trim('-');
         if (stem.Length == 0 || stem == DefaultId) stem = "profile";
+        // "CON", "AUX", "NUL", "COM1"… are device names on Windows: the folder could never be created.
+        if (IsReservedFolderName(stem)) stem = "profile-" + stem;
         var used = new HashSet<string>(taken.Select(t => (t ?? "").ToLowerInvariant()), StringComparer.Ordinal) { DefaultId, RemovedFolder };
         if (!used.Contains(stem)) return stem;
         for (var n = 2; ; n++) if (!used.Contains($"{stem}-{n}")) return $"{stem}-{n}";
@@ -338,6 +348,30 @@ public static class Profiles
         var account = string.IsNullOrEmpty(p.Email) ? "not signed in" : p.Email;
         return open ? $"{account} · open" : $"{account} · closed";
     }
+
+    // ---- reminder cards of several profiles ----
+
+    /// <summary>
+    /// Where a profile's column of reminder cards starts. Each open profile gets its own column from the right edge.
+    /// When the screen is too narrow for that many full columns they move closer together, so every column still has
+    /// its own place and no card sits exactly on another profile's card.
+    /// </summary>
+    public static double AlertLeft(double workLeft, double workRight, double cardWidth, int column, int columns, double edge = 8, double gap = 4)
+    {
+        var first = workRight - cardWidth - edge;
+        if (column <= 0 || columns <= 1) return Math.Max(workLeft, first);
+        var step = cardWidth + gap;
+        var room = first - workLeft;                       // how far left the last column may start
+        if (room <= 0) return Math.Max(workLeft, first);   // the screen holds one card at most
+        if (step * (columns - 1) > room) step = room / (columns - 1);
+        return first - step * Math.Min(column, columns - 1);
+    }
+
+    /// <summary>
+    /// A profile gives its Google ID up only when its saved sign-in is really gone. While a sign-in is under way the
+    /// app is "not signed in" for a moment although the saved session is still there — that must not free the ID.
+    /// </summary>
+    public static bool ShouldReleaseAccount(bool hasSavedSession) => !hasSavedSession;
 
     // ---- folders ----
 

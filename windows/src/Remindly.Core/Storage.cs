@@ -296,6 +296,38 @@ public static class DataStore
         return d;
     }
 
+    /// <summary>
+    /// Writes a chosen version (and, for a rollback to a build that updates itself, "auto update off") into a data
+    /// file other than this profile's own. Used when a profile other than the first rolls the program back to a
+    /// build from before profiles: that build reads the first profile's file, so the choice has to be there too.
+    /// Every other value in the file is kept. Throws when the file cannot be read, written or verified.
+    /// </summary>
+    public static void StageVersionChangeIn(string dataFile, string version, bool autoCheckOff)
+    {
+        RemindlyData d;
+        if (File.Exists(dataFile))
+        {
+            if ((File.GetAttributes(dataFile) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("The first profile's data file is a link. The version change was stopped.");
+            d = Json.Deserialize(File.ReadAllText(dataFile, Encoding.UTF8))
+                ?? throw new InvalidDataException("The first profile's data file could not be read. The version change was stopped.");
+        }
+        else d = new RemindlyData();
+        d.Settings = d.Settings with
+        {
+            UpdatePendingPinnedVersion = version,
+            UpdateAutoCheck = autoCheckOff ? false : d.Settings.UpdateAutoCheck,
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(dataFile)!);
+        var tmp = dataFile + ".tmp";
+        File.WriteAllText(tmp, Json.Serialize(d), new UTF8Encoding(false));
+        File.Move(tmp, dataFile, overwrite: true);
+        var saved = Json.Deserialize(File.ReadAllText(dataFile, Encoding.UTF8));
+        if (!string.Equals(saved?.Settings.UpdatePendingPinnedVersion, version, StringComparison.OrdinalIgnoreCase) ||
+            (autoCheckOff && saved!.Settings.UpdateAutoCheck))
+            throw new IOException("The chosen version could not be saved for the first profile. The version change was stopped.");
+    }
+
     public static RemindlyData? Parse(string json)
     {
         try

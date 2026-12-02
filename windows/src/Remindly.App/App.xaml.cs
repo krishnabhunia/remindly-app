@@ -74,7 +74,9 @@ public partial class App : Application
 
         // The profile list knows which Google ID each profile holds, so the same ID is refused in a second profile.
         SyncProfileAccount();
-        if (Cloud != null) Cloud.Changed += () => { if (!Cloud.SignedIn) ProfileHub.ReleaseAccount(); };
+        // The ID is given up only when the saved sign-in is really gone (sign-out). While a sign-in is under way the
+        // app is "not signed in" for a moment with the session still saved; a cancelled attempt must not free the ID.
+        if (Cloud != null) Cloud.Changed += () => { if (Profiles.ShouldReleaseAccount(Cloud.Auth?.Session != null)) ProfileHub.ReleaseAccount(); };
         ProfileHub.StartWatching();
         _ = Task.Run(() => ProfileStore.PurgeRemoved(DateTime.Now));
 
@@ -106,7 +108,7 @@ public partial class App : Application
         try
         {
             var cloud = Cloud;
-            if (cloud?.SignedIn == true)
+            if (cloud?.Auth?.Session != null)
             {
                 var owner = ProfileHub.ClaimAccount(cloud.Auth?.Uid, cloud.Email);
                 if (owner != null)
