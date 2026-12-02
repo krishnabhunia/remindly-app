@@ -346,6 +346,14 @@ REVIEW ROUND 4 (fourth review of PR #37, 2-Dec-2026). Three findings, each check
 
 Negative controls: with the three fixes switched off, five of the new tests fail (one, one, three).
 
+REVIEW ROUND 5 (fifth review of PR #37, 2-Dec-2026). One finding, checked against the code, real, fixed:
+
+| SrNo. | Finding | Root cause | Fix | Test |
+|---|---|---|---|---|
+| 15 | P2. Choosing the ACTIVE ID again in Google's chooser renews its Firebase session without holding the switcher. A switch or sign-out before Firebase answered let the late answer sign the earlier ID in over the new account's data and restart sync and sharing there | `refreshSession` was the one sign-in path that neither held `busy` nor checked the account it was started for. The sweep after round 4 listed start-up recovery and missed this sibling | The renewal holds `busy` until Firebase has answered, exactly like a switch, so no switch, sign-out or removal runs in between; as a second line its answer is checked against account and switch | `renewingTheActiveIdsSession_holdsTheSwitcherUntilFirebaseHasAnswered`; fails against the code as reviewed |
+
+Every Firebase sign-in call site, after round 5: `activate` (holds busy, checks the list as it is when Google answers), `switchTo` (holds busy while Google is asked), `restoreFirebase` (inside `activate`, busy held), `refreshSession` (holds busy, finding 15), `ensureSession` (start-up; not held, because Google can take long, so both callbacks check account and switch, finding 14). `restoreGoogleSession` only moves Google's own "last account" and signs nothing in.
+
 CLASS SWEEP after round 4 ("work that was started for one account and finishes after a switch"), every place found: (1) call-log scan thread and contact look-ups, bound and guarded (round 2, finding 7); (2) receiver's delayed scans and any later scan, bound at receipt and fenced by the anchor (finding 11); (3) cloud read after a pause, per account and switch (finding 10); (4) login check and its reads, ended at the account boundary (round 1); (5) tick countdowns, cancelled (as built) and tick/undo animations, cancelled (finding 12); (6) start-up session recovery, checked (finding 14); (7) sync listeners and sharing, stopped at PAUSE before the swap. Looked at and left as they are because they write nothing that belongs to an account: update check and download, address look-up in the map picker, calendar list in Settings.
 
 KNOWN LIMITS (not fixed here)

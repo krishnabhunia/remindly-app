@@ -377,6 +377,35 @@ class V224AccountSwitchTest {
         assertEquals("uid-second", Accounts.state.value.active)
     }
 
+    /**
+     * Review round 5 (PR #37): choosing the ACTIVE ID again in Google's chooser renews its session without holding
+     * the switcher. A switch or a sign-out could run before Firebase answered; the late answer then signed the
+     * earlier ID in over the new account's data and restarted sync and sharing there.
+     */
+    @Test fun renewingTheActiveIdsSession_holdsTheSwitcherUntilFirebaseHasAnswered() {
+        addSecond()
+        Accounts.switchTo(context, "uid-first")                        // both IDs saved, Personal active
+        var late: (() -> Unit)? = null
+        val working = Accounts.firebaseSignIn
+        Accounts.firebaseSignIn = { c, t, done ->
+            if (late == null && t == token("first.id@gmail.com")) late = { working(c, t, done) } else working(c, t, done)
+        }
+        Accounts.onGoogleSignedIn(context, "first.id@gmail.com", token("first.id@gmail.com"))   // the active ID, chosen again
+        assertNotNull("negative control: the renewal is on its way", late)
+
+        Accounts.switchTo(context, "uid-second")                       // a switch asked for before Firebase has answered…
+        assertEquals("…waits: the phone stays on Personal", "uid-first", Accounts.state.value.active)
+        assertFalse("and so does a sign-out", Accounts.signOutActive(context))
+        assertEquals("uid-first", Accounts.state.value.active)
+
+        late!!()                                                       // Firebase answers
+        assertEquals("uid-first", SyncAuth.current())
+        assertFalse("the switcher is free again", Accounts.busy.value)
+        Accounts.switchTo(context, "uid-second")
+        assertEquals("uid-second", Accounts.state.value.active)
+        assertEquals("uid-second", SyncAuth.current())
+    }
+
     @Test fun aStartUpSession_withNoSwitchInBetween_isUsed() {
         // Negative control for the three tests above.
         startUpWithAnotherIdsSession()

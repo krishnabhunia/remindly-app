@@ -557,12 +557,31 @@ object Accounts {
         silentToken(context, email) { /* only Google's "last signed-in account" matters here */ }
     }
 
+    /**
+     * The active ID was chosen again in Google's chooser (or the first ID on a phone with no account): only the
+     * Firebase session is renewed. Like a switch, it holds [busy] until Firebase has answered, so no switch, sign-out
+     * or removal can run in between and find this answer arriving over another account's data.
+     */
     private fun refreshSession(context: Context, idToken: String) {
+        if (busy.value) return
+        busy.value = true
+        val startedIn = epoch
+        val wanted = state.value.active
         firebaseSignIn(context, idToken) { uid, _ ->
-            if (uid == null) { notice.value = "Could not sign in. Check the connection and try again."; return@firebaseSignIn }
-            SyncAuth.uid.value = uid
-            runCatching { SyncRepo.startIfEnabled(context) }
-            runCatching { ShareStore.startIfSignedIn(context) }
+            try {
+                // Second line, not reachable while [busy] is held: the account changed although nothing should have.
+                if (epoch != startedIn || state.value.active != wanted) {
+                    Logger.e(context, "ACCOUNT", null, "a session renewal finished after the account changed; restoring the active account's session")
+                    busy.value = false
+                    if (!sessionMatchesActive(context)) ensureSession(context)
+                    return@firebaseSignIn
+                }
+                if (uid == null) { notice.value = "Could not sign in. Check the connection and try again."; return@firebaseSignIn }
+                SyncAuth.uid.value = uid
+                busy.value = false
+                runCatching { SyncRepo.startIfEnabled(context) }
+                runCatching { ShareStore.startIfSignedIn(context) }
+            } finally { busy.value = false }
         }
     }
 
