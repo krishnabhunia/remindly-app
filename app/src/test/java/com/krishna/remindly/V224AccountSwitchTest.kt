@@ -82,6 +82,7 @@ class V224AccountSwitchTest {
         SyncAuth.testUid = null; SyncAuth.testEmail = null
         LoginGate.resetForTest(context)
         Accounts.resetForTest(context)
+        CallEngine.fenceOverride = null
         Stores.reloadAll()
     }
 
@@ -276,6 +277,72 @@ class V224AccountSwitchTest {
         }
         worker.start(); worker.join()
         assertEquals("Asha", CallStore.get(42)!!.firstName)
+    }
+
+    // ---------------------------------------------------------------- the call log is the phone's, not an account's
+
+    private fun phoneWithACallLog() {
+        shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).grantPermissions(android.Manifest.permission.READ_CALL_LOG)
+        org.robolectric.Robolectric.setupContentProvider(V186CallScanTest.FakeCallLog::class.java, android.provider.CallLog.AUTHORITY)
+        V186CallScanTest.FakeCallLog.rows.clear()
+        CallEngine.fenceOverride = System.currentTimeMillis() - 10L * 86_400_000L
+        // Not a first run: the phone has scanned before (anchored an hour ago), nothing remembered as seen.
+        context.getSharedPreferences("call_engine", Context.MODE_PRIVATE).edit().clear()
+            .putLong("lastSeen", System.currentTimeMillis() - 3_600_000L).commit()
+    }
+    private fun missedCall(number: String, at: Long) {
+        val rows = V186CallScanTest.FakeCallLog.rows
+        rows.add(V186CallScanTest.FakeCallLog.Companion.R(rows.size + 1L, number, android.provider.CallLog.Calls.MISSED_TYPE, at, 0, null))
+    }
+    private fun callNumbers() = CallStore.calls.value.map { it.number }
+
+    /**
+     * Security review (PR #37): the receiver waits 3 to 13 seconds after a call ends before it reads the call log.
+     * If the phone was switched to another account in that wait, the scan ran for the new account and Personal's
+     * missed call (number and name) was saved into Work's folder, from where sync would upload it to Work.
+     */
+    @Test fun aCallThatEndedJustBeforeTheSwitch_isNeverReadForTheOtherAccount() {
+        phoneWithACallLog()
+        missedCall("+91 98300 12345", System.currentTimeMillis() - 8_000L)     // Personal's phone rang 8 seconds ago…
+        val receivedIn = Accounts.epoch                                          // …the receiver noted the end of the call and waits
+
+        addSecond()                                                              // …and in that wait the phone goes to Work
+
+        assertFalse("the receiver's scan was asked for Personal: it is skipped", CallEngine.scanFor(context, receivedIn))
+        assertTrue("any other scan under Work runs (opening the Calls screen)…", CallEngine.scanFor(context, Accounts.epoch))
+        assertTrue("…and still does not read a call from before the switch", CallStore.calls.value.isEmpty())
+        assertFalse(File(context.filesDir, "accounts/uid-second/calls.json").let { it.exists() && it.readText().contains("98300") })
+
+        // Work's own calls arrive as before.
+        missedCall("+91 98765 00001", System.currentTimeMillis())
+        assertTrue(CallEngine.scanFor(context, Accounts.epoch))
+        assertEquals(listOf("+91 98765 00001"), callNumbers())
+
+        // Known limit, pinned: back on Personal the earlier call is not turned into a reminder either (it is in the phone's own call log).
+        Accounts.switchTo(context, "uid-first")
+        assertTrue(CallEngine.scanFor(context, Accounts.epoch))
+        assertTrue("Personal has neither Work's call nor the one from the 13-second window", CallStore.calls.value.isEmpty())
+    }
+
+    @Test fun aCallThatEnded_withNoSwitchInBetween_becomesAReminder() {
+        // Negative control for the test above: without a switch the receiver's scan runs and the call is kept.
+        phoneWithACallLog()
+        missedCall("+91 98300 12345", System.currentTimeMillis() - 8_000L)
+        val receivedIn = Accounts.epoch
+        assertTrue(CallEngine.scanFor(context, receivedIn))
+        assertEquals(listOf("+91 98300 12345"), callNumbers())
+    }
+
+    @Test fun theCallLogAnchor_onlyMovesForward_andAPhoneThatNeverScannedIsLeftToItsFirstScan() {
+        val prefs = context.getSharedPreferences("call_engine", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        CallEngine.accountBoundary(context, 5_000L)
+        assertFalse("never scanned: the first scan sets the anchor itself", prefs.contains("lastSeen"))
+        prefs.edit().putLong("lastSeen", 9_000L).commit()
+        CallEngine.accountBoundary(context, 5_000L)
+        assertEquals("an anchor is never moved back", 9_000L, prefs.getLong("lastSeen", 0L))
+        CallEngine.accountBoundary(context, 12_000L)
+        assertEquals(12_000L, prefs.getLong("lastSeen", 0L))
     }
 
     // ---------------------------------------------------------------- two IDs never mix

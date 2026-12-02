@@ -819,6 +819,7 @@ object Accounts {
             synchronized(swapLock) {
                 if (!AccountStore.save(context, next)) { rearm(context); return false }
                 epoch++
+                CallEngine.accountBoundary(context)
                 swapFolders(context, next, seedSettings)
             }
             rearm(context)
@@ -831,6 +832,7 @@ object Accounts {
                 synchronized(swapLock) {
                     AccountStore.save(context, previous)
                     epoch++
+                    CallEngine.accountBoundary(context)
                     swapFolders(context, previous, null)
                 }
                 rearm(context)

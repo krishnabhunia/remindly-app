@@ -217,6 +217,9 @@ AS22 ☐ ⚑ While the phone is on "second": on Windows signed in as "first" tic
       still shows them (the phone did not send its old copies).
 AS23 ☐ Same as AS22 but switch back in aeroplane mode. EXPECT: the phone shows its own older copy and sends
       nothing; after the connection is back (within about a minute) the changes from Windows appear.
+AS24 ☐ (needs the call-log permission) On "first": let a call from another phone ring out (missed), then within
+      10 seconds switch to "second". EXPECT: no call reminder for that number on "second"; a call missed AFTER
+      the switch appears on "second". Known limit: the first call makes no reminder on "first" either.
 AS12 ☐ Edit a task on "second" on this phone; check Remindly for Windows signed in as "second" shows it, and
       Windows signed in as "first" does NOT.
 

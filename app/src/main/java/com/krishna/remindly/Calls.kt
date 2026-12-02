@@ -146,15 +146,42 @@ object CallEngine {
         }
     }
 
-    fun process(context: Context) {
-        scanExec.execute {
-            // The scan belongs to the account that is active when it starts; see CallStore.upsert.
-            Accounts.bindThread()
-            try {
-                runCatching { processNow(context) }
-                    .onFailure { Logger.e(context, "CALLSCAN", it, "scan crashed") }
-            } finally { Accounts.unbindThread() }
+    /**
+     * Account switcher (design D4, review fix): a scan is asked for on behalf of the account that is active at that
+     * moment ([forEpoch]) — for the phone-state receiver, the moment the call ended, which is 3 to 13 seconds before
+     * the scan runs. A scan whose account is no longer the active one does nothing.
+     */
+    fun process(context: Context, forEpoch: Int = Accounts.epoch) {
+        scanExec.execute { scanFor(context, forEpoch) }
+    }
+
+    /** Runs one scan now, on this thread, for the account of [forEpoch]. False = skipped, the account has changed. */
+    internal fun scanFor(context: Context, forEpoch: Int): Boolean {
+        if (forEpoch != Accounts.epoch) {
+            Logger.e(context, "CALLSCAN", null, "skipped: the account was switched after this scan was asked for")
+            return false
         }
+        // The scan belongs to that account from here on; see CallStore.upsert for a switch in the middle of it.
+        Accounts.bindThread()
+        try {
+            runCatching { processNow(context) }
+                .onFailure { Logger.e(context, "CALLSCAN", it, "scan crashed") }
+        } finally { Accounts.unbindThread() }
+        return true
+    }
+
+    /**
+     * Account switcher (design D4, review fix): called inside the switch. The call log is the phone's, not an
+     * account's, so the line is drawn by time: a call that began before the switch is never read for the account
+     * that is active after it — whatever asks for the scan (the receiver's retries, opening the Calls screen) and
+     * however late the phone writes the row. The anchor only ever moves forward. A phone that has never scanned
+     * is left alone: its first scan anchors at its own "now", which is later still.
+     */
+    fun accountBoundary(context: Context, now: Long = System.currentTimeMillis()) {
+        runCatching {
+            val prefs = context.getSharedPreferences("call_engine", Context.MODE_PRIVATE)
+            if (prefs.contains("lastSeen") && now > prefs.getLong("lastSeen", 0L)) prefs.edit().putLong("lastSeen", now).apply()
+        }.onFailure { Logger.e(context, "CALLSCAN", it, "the call-log anchor could not be moved to the switch; calls from before it may be read for the new account") }
     }
 
     /**
@@ -311,7 +338,7 @@ object CallEngine {
         saveRing(prefs, ring)
         // v2.6.2 (N41): the anchor does NOT advance — the window is always "the last 5 minutes,
         // but never before the anchor", so a late-written row still lands and the ring de-dupes.
-        // (`lastSeen` is kept only as that anchor; it is written once, on first run.)
+        // (`lastSeen` is kept only as that anchor; it is written on first run and moved to "now" by an account switch.)
         // v2.6.2 (N41) storm guard: ONE alert per sweep, never one per number.
         runCatching {
             if (alertsForSweep(sweep.size) > 0) {
@@ -386,6 +413,9 @@ object CallEngine {
                 lastMissedAt = date, missedCount = 1
             )
             CallStore.upsert(r)
+            // Account switcher: the name look-up above can take a while; if the account was switched meanwhile the
+            // write was dropped (CallStore.upsert), and a reminder that does not exist must not ring.
+            if (CallStore.get(r.id) == null) return
             // v2.6.2 (N41): a sweep collects its new reminders and raises ONE alert at the end;
             // callers outside a sweep (manual add paths) keep the immediate single alert.
             if (sweep != null) sweep.add(r) else fireDetection(context, r)   // v1.68: the ONE detection alert
@@ -838,6 +868,8 @@ class CallStateReceiver : BroadcastReceiver() {
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
         Stores.init(context)
         if (state == TelephonyManager.EXTRA_STATE_IDLE) {
+            // Account switcher: the call ended for the account that is active NOW; the scans below run later.
+            val receivedIn = Accounts.epoch
             // The call log lags the state change; wait a moment, then process the delta.
             // v1.52: some OEMs write the call-log row well after IDLE. Scan twice inside the
             // ~10s goAsync budget instead of a single tight 2.2s guess.
@@ -847,9 +879,9 @@ class CallStateReceiver : BroadcastReceiver() {
             Thread {
                 try {
                     Thread.sleep(3000)
-                    CallEngine.process(context)
+                    CallEngine.process(context, receivedIn)
                     CALL_RETRY_DELAYS_MS.forEach { d ->
-                        if (d <= 60_000L) { Thread.sleep(minOf(d, 5_000L)); CallEngine.process(context) }
+                        if (d <= 60_000L) { Thread.sleep(minOf(d, 5_000L)); CallEngine.process(context, receivedIn) }
                     }
                 } catch (e: Exception) {
                     Logger.e(context, "CALLSCAN", e, "receiver scan failed")

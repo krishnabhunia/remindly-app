@@ -326,19 +326,21 @@ REVIEW ROUND 2 (re-review of PR #37, 2-Dec-2026). Four findings, each checked ag
 
 Negative controls: no cloud-read gate (2 tests fail), background writes not guarded (1).
 
-REVIEW ROUND 3 (third review of PR #37, 2-Dec-2026). One finding, checked against the code, real, fixed:
+REVIEW ROUND 3 (third review and security review of PR #37, 2-Dec-2026). Two findings, each checked against the code, both real, both fixed:
 
 | SrNo. | Finding | Root cause | Fix | Test |
 |---|---|---|---|---|
 | 10 | P2. An account's cloud read was still waiting; the phone went to another saved account that has cloud sync off and came back before the read answered. The new stay started no read, the old read's answer was thrown away (rightly, it belonged to the earlier stay), and sync stayed off for that account until another sync start or an app restart | The read under way was remembered by account only, so the second stay looked like "already reading". With sync on for the other account its own read happened to clear the marker, which hid the fault | The read under way is remembered by account AND switch (epoch). A new stay on the account starts its own read; the earlier one stops at its next check and clears the marker only if it is still its own | `leavingAndComingBackWhileTheCloudReadIsStillWaiting_startsAReadForTheNewStay` (the other account has sync off, as in the finding) |
 
-Negative control: with the code as reviewed the new test fails (1 read instead of 2); the first draft of the test, with sync on for the other account, passed against the reviewed code and was corrected for that reason.
+| 11 | Security review, P2. The phone-state receiver waits 3 to 13 seconds after a call ends before it reads the call log. If the phone was switched to another account in that wait, the scan ran for the new account and the missed call of the previous account (number and name) was saved into the new account's folder, from where sync uploads it | The round-2 guard bound a scan to the account active when the scan STARTED, not when the call ended; and nothing kept a later scan (the retries, opening the Calls screen) from reading a call from before the switch | Two parts. (a) A scan is asked for on behalf of the account active at that moment (the receiver: when the call ended); a scan whose account is no longer active is skipped. (b) The switch moves the call-log anchor to "now", so a call that began before a switch is never read for the account active after it, whatever asks for the scan and however late the phone writes the row. Also: a new call reminder whose write was dropped by the round-2 guard no longer raises its alert | `aCallThatEndedJustBeforeTheSwitch_isNeverReadForTheOtherAccount`, its control `aCallThatEnded_withNoSwitchInBetween_becomesAReminder`, `theCallLogAnchor_onlyMovesForward…` |
+
+Negative controls: finding 10, with the code as reviewed the new test fails (1 read instead of 2); the first draft of the test, with sync on for the other account, passed against the reviewed code and was corrected for that reason. Finding 11, without the anchor at the switch the test fails (the later scan reads the call), and without binding the scan to the account at receipt it fails (the receiver's scan runs).
 
 KNOWN LIMITS (not fixed here)
 1. Not verified on a phone: two real Google sign-ins, the silent switch back (`silentSignIn` with the saved ID; if Google refuses, its chooser opens), the look of the drawer, sheets, strip and notifications, alarms after a switch followed by a restart of the phone, geofences after a switch. DEVICE-CHECKLIST section AS.
 2. Calendar events Remindly wrote into the phone's calendar for a paused ID stay there; the calendar app may still remind about them.
 3. Daily automatic backups and Backup & Restore cover the active ID only (each ID keeps its own daily copies). A plain app start still sends the phone's records without reading the account first (issue #23, older than this work); only the switch back from a pause reads first.
-4. The call-log scan creates missed-call reminders in whichever ID is active when the scan runs.
+4. Missed-call reminders go to the ID that is active when the call ends. A call that began before a switch and had not been read yet (the phone is switched within about 13 seconds of the call ending, or during the call) becomes a reminder for neither ID; it stays in the phone's own call log.
 5. After a failed login check of a newly added ID, "Sign out" lands on "This phone · No account", not on the previous ID; switch back from ☰ → ACCOUNT.
 6. List sharing (shared lists) restarts for the active ID; shares of a paused ID are not shown until it is active again.
 
