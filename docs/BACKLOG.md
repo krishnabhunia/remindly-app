@@ -139,7 +139,7 @@ REVIEW FIXES, ROUND 10 (two more findings of the reviews of 6d55406 and bc7f61a)
 | SrNo. | Finding | Confirmed how | Result |
 |---|---|---|---|
 | 16 | P2 — a merge took the account's tasks into the phone before the account's lists were there; reconciling them cleared the list of every task whose list the phone did not know, and that altered task was then sent back | `seedTaskLists` / `seedShopLists` clear `listId` (and `group`) of a stamped item whose list is not on the phone; the merge added in round 2 applied the records before the settings | Fixed: the merge also reads the account's settings document and merges its lists into the phone (per id, latest wins) before its records. Test with negative control |
-| 17 | P2 (security review) — a phone that holds only names a person typed (Learn topics, group names, icons) counts as empty, so a first sign-in links it without the copy-or-blank question and the names are uploaded with the settings | True as described: `blobHasData` counts records, lists and spend only. This was the rule from the first build and a test pins it ("a phone with only groups is still empty") | NOT changed: it reverses a rule of the approved build, so it is question 26 for Krishna. A phone that belongs to a different Google ID is always asked, so names never cross from one ID to another on this path |
+| 17 | P2 (security review) — a phone that holds only names a person typed (Learn topics, group names, icons) counts as empty, so a first sign-in links it without the copy-or-blank question and the names are uploaded with the settings | True as described: `blobHasData` counts records, lists and spend only. This was the rule from the first build and a test pins it ("a phone with only groups is still empty") | NOT changed: it reverses a rule of the approved build. Decided 2 December 2026 (question 26): leave as is. A phone that belongs to a different Google ID is always asked, so names never cross from one ID to another on this path |
 
 Related, older than this PR and not changed (from reading the code, not reproduced): on an ordinary first download the items can arrive before the settings; `TaskListStore.reconcile` would then clear the list of tasks whose list has not arrived yet (on the phone only; echo suppression keeps that from being sent). Worth its own issue.
 
@@ -149,7 +149,13 @@ Found while checking, not changed (older than this PR): importing a backup file 
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.
 
-Open question 25 (for Krishna): a month that both the phone and the account have untracked spend for — keep the account's amount (built, recommended; the phone's is in the backup) or add the two?
+DECIDED 2 December 2026 (Krishna: "proceed with your recommendation", questions 25 to 27)
+
+| SrNo. | Question | Decision | Done |
+|---|---|---|---|
+| 25 | A month for which both the phone and the account have untracked spend, on "Merge both" | Keep the account's amount; the phone's amount stays in the pre-merge backup | as built, no change |
+| 26 | A phone that holds only typed names (Learn topics, group names, icons) counts as empty, so its first sign-in is not asked (review finding 17) | Leave as is: the rule of the first build. A phone linked to a different Google ID is always asked | no change; the finding stays open on the PR as "won't change" |
+| 27 | Re-run the automated reviewer on the last two commits | Yes | run on 5a5b1e5 on 2 December 2026: code review and security review both without findings |
 
 Known wart, not changed: on a phone that holds only shops, places or untracked spend the sheet reads "0 items, 0 call reminders and 0 lists", because the count line names those three kinds only.
 
