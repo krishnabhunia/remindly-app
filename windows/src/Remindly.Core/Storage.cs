@@ -149,6 +149,47 @@ public static class DataStore
         catch { }
     }
 
+    /// <summary>
+    /// Login check: a full copy of this PC's data kept until the person deletes it. Its name does not match the
+    /// daily "remindly-data-*.json" pattern, so <see cref="RotateBackups"/> never removes it and a damaged data
+    /// file is never silently replaced by another account's set-aside copy. The copy is read back before the
+    /// caller is allowed to clear anything.
+    /// </summary>
+    public static string WriteSetAside(RemindlyData d, string? ownerEmail, DateTime localNow)
+    {
+        AppPaths.Ensure();
+        var name = Sync.LoginCheck.SetAsideFileName(ownerEmail, localNow);
+        var path = Path.Combine(AppPaths.BackupDir, name);
+        for (int n = 2; File.Exists(path); n++)
+            path = Path.Combine(AppPaths.BackupDir, Path.GetFileNameWithoutExtension(name) + $"-{n}.json");
+        var copy = Json.Deserialize(Json.Serialize(d)) ?? throw new IOException("This PC's data could not be copied.");
+        copy.ExportedAt = Clock.NowMs();
+        var json = Json.Serialize(copy);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, json, new UTF8Encoding(false));
+        File.Move(tmp, path);
+        var back = Parse(File.ReadAllText(path, Encoding.UTF8));
+        if (back == null || back.Items.Count != d.Items.Count || (back.Calls?.Count ?? 0) != (d.Calls?.Count ?? 0))
+            throw new IOException("The set-aside copy could not be read back; nothing was cleared.");
+        return path;
+    }
+
+    /// <summary>Set-aside copies on this PC, newest first.</summary>
+    public static List<string> SetAsideFiles()
+    {
+        try
+        {
+            if (!Directory.Exists(AppPaths.BackupDir)) return new();
+            return Directory.GetFiles(AppPaths.BackupDir, Sync.LoginCheck.SetAsidePrefix + "*.json")
+                .OrderByDescending(File.GetLastWriteTimeUtc).ToList();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Set-aside copies could not be listed", ex);
+            return new();
+        }
+    }
+
     public static RemindlyData Heal(RemindlyData d, long now)
     {
         d.Items = (d.Items ?? new()).Where(i => i != null).Select(i => i with

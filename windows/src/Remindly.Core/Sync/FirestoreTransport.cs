@@ -117,6 +117,40 @@ public sealed class FirestoreTransport : IDisposable
         return Decode(JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)));
     }
 
+    /// <summary>The collections the phone and the PC sync; the login check looks at exactly these.</summary>
+    public static readonly string[] SyncedCollections = { "items", "calls", "places", "shops" };
+
+    /// <summary>True when the collection holds at least one document (one-document page, nothing downloaded in bulk).</summary>
+    public async Task<bool> HasAnyDocumentAsync(string collection, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, Root + "/" + Uri.EscapeDataString(collection) + "?pageSize=1", null, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return false;
+        var payload = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+        return payload?["documents"] is JsonArray { Count: > 0 };
+    }
+
+    /// <summary>
+    /// Login check: a "new account" has no settings document and no item, call, place or shop. Any failure
+    /// (offline, refused, unreadable answer) is reported as Unknown so the caller uploads nothing.
+    /// </summary>
+    public async Task<CloudArea> ProbeCloudAreaAsync(CancellationToken ct)
+    {
+        try
+        {
+            using (var settings = await SendAsync(HttpMethod.Get, Root + "/settings/app", null, ct))
+                if (settings.StatusCode != HttpStatusCode.NotFound) return CloudArea.HasData;
+            foreach (var collection in SyncedCollections)
+                if (await HasAnyDocumentAsync(collection, ct)) return CloudArea.HasData;
+            return CloudArea.Empty;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            Log.Error("Login check: the cloud area could not be read; nothing is uploaded", ex);
+            return CloudArea.Unknown;
+        }
+    }
+
     /// <summary>Optimistic precondition: concurrent Android writes cannot be silently overwritten.</summary>
     public async Task<CloudDocument> WriteAsync(string collection, CloudDocument desired, CloudDocument? previouslyRead, CancellationToken ct)
     {

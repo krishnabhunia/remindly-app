@@ -260,6 +260,12 @@ public sealed record AppSettings
     public bool CloseToTray { get; init; } = true;
     public bool CloudSyncEnabled { get; init; }
     public bool CloudSyncSetupComplete { get; init; }
+    /// <summary>The Firebase uid this PC's data belongs to (login check, 2.22). Empty = never linked to an ID.</summary>
+    public string? CloudLinkedUid { get; init; }
+    /// <summary>That ID's e-mail, only to name the owner in the login-check dialogs.</summary>
+    public string? CloudLinkedEmail { get; init; }
+    /// <summary>True once the one-time upgrade link has been considered on this PC.</summary>
+    public bool CloudLinkChecked { get; init; }
     public List<long> CloudHiddenDeletedItemIds { get; init; } = new();
     public List<long> CloudHiddenDeletedCallIds { get; init; } = new();
     public string LastMode { get; init; } = "TASK";

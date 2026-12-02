@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remindly 2.21.0 · D2 · Login check</title>
+<style>
+:root{
+  --ink:#14161B; --ink2:#444A57; --ink3:#5F6673; --line:#1A1A1A; --soft:#D9DCE3;
+  --page:#F4F5F8; --card:#FFFFFF;
+  --blue:#1A3E8C; --blue-t:#E6ECF8; --red:#C00000; --red-t:#FBEAEA;
+  --indigo:#4F46E5; --indigo-t:#ECEBFD; --green:#0B7A55; --green-t:#E3F4EC;
+  --amber:#8A5A00; --amber-t:#FFF4DC; --teal:#0F766E; --teal-t:#DDF3F0; --orange:#B4480A; --orange-t:#FFE9DA;
+  --and:#3F51B5; --and-t:#E8EAF6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 Calibri,Carlito,"Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;color:var(--blue);text-wrap:balance}
+h2{font-size:21px;margin:44px 0 6px;color:var(--blue);border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:16px;margin:22px 0 8px;color:var(--ink)}
+p{margin:6px 0 10px;max-width:96ch}
+.lede{color:var(--ink2);font-size:16px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.tag{font-size:13px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:#fff}
+.tag.red{background:var(--red-t);color:var(--red);font-weight:700}
+.tag.blue{background:var(--blue-t);color:var(--blue);font-weight:700}
+.key{color:var(--red);font-weight:700}
+code{font:13px/1.4 Consolas,"Cascadia Mono",monospace;background:#EDEFF3;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:#fff;margin:8px 0 14px}
+th,td{border:1px solid var(--line);padding:7px 9px;vertical-align:top;text-align:left;font-size:14px}
+th{background:var(--blue-t);color:var(--blue);font-weight:700}
+td.n,th.n{width:52px;text-align:center;white-space:nowrap}
+tr.alt td{background:#F1F2F5}
+td.ok{background:var(--green-t)} td.ask{background:var(--amber-t)} td.stop{background:var(--red-t)} td.same{background:var(--blue-t)}
+td .cs{display:block;font-weight:700;margin-bottom:2px}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.pill.g{background:var(--green-t);color:var(--green)} .pill.a{background:var(--amber-t);color:var(--amber)}
+.pill.r{background:var(--red-t);color:var(--red)} .pill.b{background:var(--blue-t);color:var(--blue)}
+.cap{font-size:13px;color:var(--ink3);margin:8px 0 0}
+.flag{border:1px solid var(--line);border-left:6px solid var(--red);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.flag > b:first-child{color:var(--red)}
+.flag ol{margin:6px 0 2px;padding-left:22px} .flag li{margin:3px 0}
+.note{border:1px solid var(--line);border-left:6px solid var(--blue);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.note > b:first-child{color:var(--blue)}
+.note ol{margin:6px 0 2px;padding-left:22px} .note li{margin:3px 0}
+
+/* desktop */
+.desk{background:linear-gradient(160deg,#CBD3E6,#DCE2EE);border:1px solid var(--line);border-radius:12px;padding:18px 18px 0;position:relative;overflow:hidden}
+.desk.flat{padding-bottom:18px}
+.wins{display:grid;grid-template-columns:repeat(auto-fit,minmax(470px,1fr));gap:16px}
+.win{background:#FBFBFC;border:1px solid #1A1A1A;border-radius:9px;overflow:hidden;box-shadow:0 10px 24px rgba(20,22,27,.22);display:flex;flex-direction:column;min-height:500px;position:relative}
+.win.short{min-height:0}
+.stripe{height:5px}
+.titlebar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#EEF0F3;border-bottom:1px solid var(--soft);font-size:13px}
+.titlebar .ico{width:16px;height:16px;border-radius:4px;flex:none}
+.titlebar .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titlebar .ctl{letter-spacing:10px;color:var(--ink3);font-size:13px}
+.body{display:flex;flex:1;min-height:0}
+.left{width:150px;border-right:1px solid var(--soft);padding:10px 8px;background:#EEF0F3;font-size:13px;flex:none;display:flex;flex-direction:column}
+.left .brand{font-weight:700;font-size:16px}
+.left .ver{font-size:12px;color:var(--ink3);margin-bottom:8px}
+.seg{display:flex;border:1px solid var(--soft);border-radius:8px;overflow:hidden;background:#fff;margin-bottom:8px;font-size:12px}
+.seg span{flex:1;text-align:center;padding:4px 2px}
+.left .it{padding:5px 8px;border-radius:6px;margin-bottom:2px;display:flex}
+.left .it b{margin-left:auto;font-weight:400;color:var(--ink3)}
+.left .on{font-weight:700}
+.left .bot{margin-top:auto}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--soft);background:#fff;flex-wrap:wrap}
+.topbar h4{margin:0;font-size:15px}
+.sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--soft);border-radius:999px;padding:3px 10px 3px 4px;font-size:13px;background:#fff;white-space:nowrap}
+.chip .av,.av{width:22px;height:22px;border-radius:50%;color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center;flex:none}
+.chip.sync{padding-left:10px}
+.dot{width:8px;height:8px;border-radius:50%;background:#15803D;display:inline-block}
+.dot.idle{background:#8C919B}
+.btn{display:inline-block;border:1px solid var(--line);border-radius:7px;padding:4px 10px;font-size:13px;background:#fff;white-space:nowrap}
+.btn.fill{color:#fff;border-color:transparent}
+.btn.off{color:#8C919B;border-color:#C7CBD3;background:#F1F2F5}
+.page{flex:1;padding:10px 12px;min-width:0}
+.row{display:flex;align-items:center;gap:8px;border:1px solid var(--soft);border-radius:8px;padding:6px 9px;margin-bottom:6px;background:#fff;font-size:13px}
+.row .bx{width:14px;height:14px;border:1.5px solid var(--ink3);border-radius:4px;flex:none}
+.row .due{margin-left:auto;font-size:12px;color:var(--ink3);white-space:nowrap}
+.menu{position:absolute;right:10px;top:84px;width:300px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 26px rgba(20,22,27,.28);padding:6px;font-size:13px;z-index:3}
+.menu .hd{font-size:12px;color:var(--ink3);padding:4px 8px}
+.mi{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px}
+.mi.cur{background:#F1F2F5}
+.mi .av{width:26px;height:26px}
+.mi .nm{flex:1;min-width:0}
+.mi .nm small{display:block;color:var(--ink3);font-size:12px;overflow-wrap:anywhere}
+.mi .act{font-size:12px;color:var(--blue);font-weight:700;white-space:nowrap}
+.sep{height:1px;background:var(--soft);margin:5px 0}
+.taskbar{margin:16px -18px 0;background:#1F2430;color:#E8EAEF;display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:12px;flex-wrap:wrap}
+.tb-app{display:flex;align-items:center;gap:6px;border-bottom:2px solid #9FB4FF;padding:2px 8px 4px}
+.tb-app i{width:14px;height:14px;border-radius:4px;display:inline-block}
+.tray{margin-left:auto;display:flex;align-items:center;gap:10px}
+.tray .ti{position:relative;width:18px;height:18px;border-radius:5px;background:#4F46E5}
+.tray .ti b{position:absolute;right:-4px;bottom:-4px;width:10px;height:10px;border-radius:50%;border:2px solid #1F2430}
+.tip{background:#FFFDE8;color:#14161B;border:1px solid #1A1A1A;border-radius:6px;padding:3px 8px;font-size:12px}
+
+.dlgrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:12px;align-items:start}
+.dlg{background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 20px rgba(20,22,27,.16);padding:14px 16px;font-size:14px}
+.dlg h4{margin:0 0 8px;font-size:15px}
+.dlg p{margin:0 0 8px}
+.case{display:inline-block;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 7px;margin-bottom:8px;background:var(--blue-t);color:var(--blue)}
+.case.ask{background:var(--amber-t);color:var(--amber)} .case.stop{background:var(--red-t);color:var(--red)} .case.ok{background:var(--green-t);color:var(--green)}
+.fld{border:1px solid var(--ink3);border-radius:7px;padding:5px 9px;margin:4px 0 10px;background:#fff}
+.lbl{font-size:12px;color:var(--ink3)}
+.sw{display:inline-block;width:22px;height:22px;border-radius:50%;margin-right:6px;border:2px solid #fff;outline:1px solid var(--soft)}
+.sw.sel{outline:2px solid var(--ink)}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}
+.opt{display:flex;gap:9px;border:1px solid var(--soft);border-radius:9px;padding:8px 10px;margin:6px 0;background:#fff}
+.opt.sel{border-color:var(--ink);background:#F6F7FA}
+.opt .rd{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink3);flex:none;margin-top:2px;position:relative}
+.opt.sel .rd{border-color:var(--blue)}
+.opt.sel .rd:after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--blue)}
+.opt b{display:block}
+.opt small{color:var(--ink3);font-size:12.5px;display:block}
+.tog{display:inline-block;width:34px;height:18px;border-radius:9px;background:#C7CBD3;position:relative;vertical-align:middle}
+.tog:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.tog.on{background:var(--blue)} .tog.on:after{left:18px}
+.setrow{display:flex;align-items:center;gap:10px;border:1px solid var(--soft);border-radius:9px;padding:7px 10px;margin-bottom:6px;background:#fff;font-size:13px;flex-wrap:wrap}
+.setrow .nm{flex:1;min-width:150px}
+.setrow .nm small{display:block;color:var(--ink3);font-size:12px;overflow-wrap:anywhere}
+.setrow .col{font-size:12px;color:var(--ink3);white-space:nowrap}
+
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:stretch;margin:10px 0}
+.node{border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:13.5px;background:#fff;overflow-wrap:anywhere}
+.node b{display:block;margin-bottom:2px;font-size:14px}
+.node.i{background:var(--indigo-t)} .node.t{background:var(--teal-t)} .node.a{background:var(--amber-t)} .node.g{background:var(--green-t)} .node.b{background:var(--blue-t)} .node.r{background:var(--red-t)}
+.lane{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;margin:10px 0}
+.lane > .lt{font-weight:700;font-size:14px;margin-bottom:6px}
+pre.tree{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:13px/1.55 Consolas,"Cascadia Mono",monospace;overflow-x:auto;margin:8px 0}
+pre.tree .new{color:var(--red);font-weight:700}
+pre.tree .c{color:var(--ink3)}
+
+/* phone: 320 x 660, every sheet keeps 165 px (25%) clear at the bottom */
+.phones{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.pcol{width:320px;flex:none}
+.pcol .pt{font-weight:700;font-size:14px;margin:0 0 6px}
+.pcol .pc{font-size:13px;color:var(--ink3);margin:6px 2px 0}
+.phone{width:320px;height:660px;border:2px solid #1A1A1A;border-radius:30px;background:#F6F6FA;position:relative;overflow:hidden}
+.ph-top{background:var(--and);color:#fff;padding:26px 14px 10px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}
+.ph-top .r{margin-left:auto;font-weight:400}
+.ph-list{padding:10px 12px;font-size:13px}
+.ph-nav{position:absolute;left:0;right:0;bottom:0;height:56px;background:#fff;border-top:1px solid var(--soft);display:flex;font-size:12px}
+.ph-nav span{flex:1;display:grid;place-items:center;color:var(--ink3)}
+.ph-nav .on{color:var(--and);font-weight:700}
+.scrim{position:absolute;inset:0;background:rgba(20,22,27,.42)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;border-top:1px solid #1A1A1A;display:flex;flex-direction:column}
+.sheet .in{padding:10px 14px 10px;font-size:13.5px}
+.sheet .in p{margin:0 0 6px}
+.sheet .grab{width:36px;height:4px;border-radius:2px;background:#B8BCC6;margin:0 auto 8px}
+.sheet h5{margin:0 0 6px;font-size:15px}
+.sheet .opt{padding:7px 9px;margin:5px 0}
+.sheet .opt.sel .rd{border-color:var(--and)} .sheet .opt.sel .rd:after{background:var(--and)}
+.brow{display:flex;gap:10px;margin-top:8px}
+.brow span{flex:1;height:44px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:14px;border:1.5px solid var(--and);color:var(--and);background:#fff}
+.brow span.f{background:var(--and);color:#fff}
+.brow span.d{border-color:#B8BCC6;color:#8C919B;background:#F1F2F5}
+.clear{height:165px;border-top:1px dashed #C00000;display:grid;place-items:center;color:#C00000;font-size:12px;font-weight:700;text-align:center;padding:0 12px;flex:none}
+.snack{position:absolute;left:12px;right:12px;bottom:68px;background:#2D2D3A;color:#fff;border-radius:10px;padding:10px 12px;font-size:13px}
+.snack b{color:#9FE8CF;float:right;margin-left:10px}
+.drawer{position:absolute;left:0;top:0;bottom:0;width:262px;background:#fff;border-right:1px solid #1A1A1A;padding:30px 12px 14px;font-size:14px}
+.drawer .ttl{font-size:20px;font-weight:700;margin:0 0 10px 8px}
+.drawer .lab{font-size:12px;font-weight:700;color:var(--ink3);margin:10px 0 4px 8px;letter-spacing:.04em}
+.drawer .dr{display:flex;align-items:center;gap:10px;padding:11px 10px;border-radius:12px}
+.drawer .dr.on{background:var(--and-t);color:#283593;font-weight:700}
+.drawer .dr .ck{margin-left:auto}
+.acct{display:flex;align-items:center;gap:10px;border:1px solid var(--soft);border-radius:12px;padding:9px 10px}
+.acct .av{width:34px;height:34px;font-size:14px}
+.acct .nm{flex:1;min-width:0}
+.acct .nm small{display:block;font-size:12px;color:var(--ink3);overflow-wrap:anywhere}
+.sect{background:#fff;border:1px solid var(--soft);border-radius:12px;margin:8px 10px;font-size:13px}
+.sect .sh{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:700}
+.sect .sh .ch{margin-left:auto;color:var(--ink3);font-weight:400}
+.sect .sb{padding:0 12px 10px}
+.sect .mi{padding:6px 2px}
+.notif{position:absolute;left:10px;right:10px;top:34px;background:#fff;border:1px solid #1A1A1A;border-radius:14px;padding:9px 12px;font-size:13px;box-shadow:0 8px 18px rgba(20,22,27,.25)}
+.notif small{display:block;color:var(--ink3);font-size:12px}
+.side{flex:1;min-width:300px;max-width:840px}
+@media (max-width:560px){ .wins{grid-template-columns:1fr} .left{width:112px} .menu{position:static;width:auto;margin:8px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Remindly — login check: new account or existing account</h1>
+<p class="lede">Design D2 for Windows and Android. Ships first, on its own, before Profiles (decision 9a). Based on release 2.21.0.</p>
+<div class="meta"><span class="tag blue">remindly-2.21.0.D2-design</span><span class="tag ">01-Dec-2026</span><span class="tag ">Decisions 9a to 13a, 20a, 21a applied</span><span class="tag red">Approved 01-Dec-2026 · built for issue #32</span></div>
+
+<h2>1. The rule: two checks at every sign-in</h2>
+<p>After Google confirms who you are and <b>before anything is uploaded</b>, Remindly asks two questions: is this ID's cloud area empty, and whose data is on this device? The answer picks one of seven outcomes. <span class="key">Nothing is ever uploaded into an account without either a match or your explicit choice.</span></p>
+<div class="scroll">
+<table>
+<tr><th style="width:26%">Data on this device ↓ &nbsp;/&nbsp; Cloud area of the ID →</th><th>Empty (a new account)</th><th>Has data (an existing account)</th></tr>
+<tr><td><b>Empty</b><br>fresh install or new profile</td><td class="ok"><span class="cs">A · Start fresh</span>No question. Sync turns on.</td><td class="ok"><span class="cs">C · Download</span>No question. The account's data arrives.</td></tr>
+<tr><td><b>Has data, never linked to an ID</b><br>used without signing in</td><td class="ask"><span class="cs">B · Ask</span>Copy this device's data in, or start blank. No choice is pre-selected.</td><td class="ask"><span class="cs">D · Ask</span>Merge both, or use the account's data only.</td></tr>
+<tr><td><b>Linked to this same ID</b></td><td class="same" colspan="2"><span class="cs">E · Normal sync</span>Exactly as today. No question.</td></tr>
+<tr><td><b>Linked to a different ID</b></td><td class="stop" colspan="2"><span class="cs">F · Stop</span>Keep separate (recommended) or merge after a second confirmation.</td></tr>
+<tr><td><b>Check could not be done</b><br>offline, or the read was refused</td><td class="stop" colspan="2"><span class="cs">G · Nothing uploaded</span>Sync stays off until the check succeeds.</td></tr>
+</table>
+</div>
+<p class="cap">"New account" means the cloud area holds no settings document and no tasks, calls, places or shops. It does not rely on Firebase's own new-user flag, because an ID that signed in once but never synced is "existing" to Firebase and still has no data. Case D was missing from the table in chat; it is the situation the Windows merge wizard already handles, now made an explicit choice on both platforms.</p>
+
+<h2>2. Windows screens</h2>
+<p>These replace step 2 of the existing sign-in wizard (<code>CloudSetupWindow</code>). Cases A, C and E show no dialog, only the header chip changing to <b>Syncing…</b> then <b>Up to date</b>.</p>
+<div class="dlgrow">
+  <div class="dlg"><span class="case ok">A and C · no question</span>
+    <h4>Signed in as second.id@gmail.com</h4>
+    <p><b>A:</b> "New account. Starting fresh; sync is on."</p>
+    <p><b>C:</b> "Found your data. Downloading 128 records."</p>
+    <div class="acts"><span class="btn fill" style="background:var(--blue)">Open Account &amp; Sync</span></div>
+  </div>
+  <div class="dlg"><span class="case ask">B · new account, this PC has data</span>
+    <h4>This Google ID has no Remindly data yet</h4>
+    <p>This PC has 42 tasks, 6 calls and 3 lists that are not linked to any Google ID.</p>
+    <div class="opt"><span class="rd"></span><span><b>Copy this PC's data into this account</b><small>A backup of this PC is saved first.</small></span></div><div class="opt"><span class="rd"></span><span><b>Start blank</b><small>This PC's data is set aside in a backup. Nothing is uploaded.</small></span></div>
+    <div class="acts"><span class="btn">Cancel sign-in</span><span class="btn off">Continue</span></div>
+    <p class="cap">Continue stays disabled until you pick one.</p>
+  </div>
+  <div class="dlg"><span class="case ask">D · existing account, this PC has data</span>
+    <h4>This Google ID already has Remindly data</h4>
+    <p>This PC also has data that is not linked to any Google ID.</p>
+    <div class="opt sel"><span class="rd"></span><span><b>Merge both (recommended)</b><small>Backup first; per record, the newer change wins. Today's behaviour.</small></span></div><div class="opt"><span class="rd"></span><span><b>Use the account's data only</b><small>This PC's data is set aside in a backup.</small></span></div>
+    <div class="acts"><span class="btn">Cancel sign-in</span><span class="btn fill" style="background:var(--blue)">Continue</span></div>
+  </div>
+  <div class="dlg"><span class="case stop">F · data belongs to another ID</span>
+    <h4>This PC's data belongs to first.id@gmail.com</h4>
+    <p>You signed in as <b>second.id@gmail.com</b>.</p>
+    <div class="opt sel"><span class="rd"></span><span><b>Keep separate (recommended)</b><small>first.id's data is set aside in a backup. This PC then shows second.id's data.</small></span></div><div class="opt"><span class="rd"></span><span><b>Merge into second.id…</b><small>Asks once more. Cannot be undone after upload.</small></span></div>
+    <div class="acts"><span class="btn">Cancel sign-in</span><span class="btn fill" style="background:var(--blue)">Continue</span></div>
+    <p class="cap">Once Profiles ships (design D3), the first choice becomes "Open second.id in a new profile" and nothing is set aside.</p>
+  </div>
+  <div class="dlg"><span class="case stop">G · check failed</span>
+    <h4>Could not check this account</h4>
+    <p>Remindly could not read this ID's cloud area. Nothing was uploaded and sync stays off.</p>
+    <div class="acts"><span class="btn">Sign out</span><span class="btn fill" style="background:var(--blue)">Try again</span></div>
+  </div>
+</div>
+
+<h2>3. Android screens</h2>
+<p>Shown right after the Google account chooser, from <b>Settings → Google Account</b>. Every sheet keeps the 25% bottom clearance and uses the shared two-button row.</p>
+<div class="phones">
+<div class="pcol"><p class="pt">A and C · no question</p><div class="phone"><div class="ph-top">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Renew car insurance</div><div class="row"><span class="bx"></span>Call the electrician</div><div class="row"><span class="bx"></span>Pay society maintenance</div></div><div class="snack">New account. Starting fresh; sync is on.</div><div class="ph-nav"><span class="on">Tasks</span><span>Learn</span><span>Calls</span></div></div><p class="pc">C says "Found your data. Downloading…" in the same snackbar.</p></div><div class="pcol"><p class="pt">B · new account, phone has data</p><div class="phone"><div class="ph-top">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Renew car insurance</div><div class="row"><span class="bx"></span>Call the electrician</div><div class="row"><span class="bx"></span>Pay society maintenance</div></div><div class="ph-nav"><span class="on">Tasks</span><span>Learn</span><span>Calls</span></div><div class="scrim"></div><div class="sheet"><div class="in"><div class="grab"></div><h5>This Google ID has no Remindly data yet</h5><p>This phone has 42 tasks, 6 calls and 3 lists not linked to any ID.</p><div class="opt"><span class="rd"></span><span><b>Copy this phone's data in</b><small>A backup is saved first.</small></span></div><div class="opt"><span class="rd"></span><span><b>Start blank</b><small>Phone data is set aside. Nothing is uploaded.</small></span></div><div class="brow"><span>Cancel</span><span class="d">Continue</span></div></div><div class="clear">25% of screen height kept clear<br>(SheetBottomSpace)</div></div></div><p class="pc">No choice is pre-selected; Continue enables after a pick.</p></div><div class="pcol"><p class="pt">D · existing account, phone has data</p><div class="phone"><div class="ph-top">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Renew car insurance</div><div class="row"><span class="bx"></span>Call the electrician</div><div class="row"><span class="bx"></span>Pay society maintenance</div></div><div class="ph-nav"><span class="on">Tasks</span><span>Learn</span><span>Calls</span></div><div class="scrim"></div><div class="sheet"><div class="in"><div class="grab"></div><h5>This Google ID already has data</h5><p>This phone also has data not linked to any ID.</p><div class="opt sel"><span class="rd"></span><span><b>Merge both (recommended)</b><small>Backup first; the newer change wins.</small></span></div><div class="opt"><span class="rd"></span><span><b>Use the account's data only</b><small>Phone data is set aside.</small></span></div><div class="brow"><span>Cancel</span><span class="f">Continue</span></div></div><div class="clear">25% of screen height kept clear<br>(SheetBottomSpace)</div></div></div><p class="pc">Today Android merges here without asking.</p></div><div class="pcol"><p class="pt">F · data belongs to another ID</p><div class="phone"><div class="ph-top">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Renew car insurance</div><div class="row"><span class="bx"></span>Call the electrician</div><div class="row"><span class="bx"></span>Pay society maintenance</div></div><div class="ph-nav"><span class="on">Tasks</span><span>Learn</span><span>Calls</span></div><div class="scrim"></div><div class="sheet"><div class="in"><div class="grab"></div><h5>This phone's data belongs to first.id@gmail.com</h5><p>You signed in as <b>second.id@gmail.com</b>.</p><div class="opt sel"><span class="rd"></span><span><b>Keep separate (recommended)</b><small>first.id's data is set aside in a backup.</small></span></div><div class="opt"><span class="rd"></span><span><b>Merge into second.id…</b><small>Asks once more. Cannot be undone.</small></span></div><div class="brow"><span>Cancel</span><span class="f">Continue</span></div></div><div class="clear">25% of screen height kept clear<br>(SheetBottomSpace)</div></div></div><p class="pc">With the account switcher (design D4) nothing is set aside: each ID keeps its own data on the phone.</p></div><div class="pcol"><p class="pt">G · check failed</p><div class="phone"><div class="ph-top">☰ &nbsp;Tasks <span class="r">⚙</span></div><div class="ph-list"><div class="row"><span class="bx"></span>Renew car insurance</div><div class="row"><span class="bx"></span>Call the electrician</div><div class="row"><span class="bx"></span>Pay society maintenance</div></div><div class="ph-nav"><span class="on">Tasks</span><span>Learn</span><span>Calls</span></div><div class="scrim"></div><div class="sheet"><div class="in"><div class="grab"></div><h5>Could not check this account</h5><p>Remindly could not read this ID's cloud area. Nothing was uploaded and Cloud sync stays off.</p><div class="brow"><span>Sign out</span><span class="f">Try again</span></div></div><div class="clear">25% of screen height kept clear<br>(SheetBottomSpace)</div></div></div><p class="pc">The same wording is written to Error Logs.</p></div>
+</div>
+
+<h2>4. What "set aside" means</h2>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Platform</th><th>Where the data goes</th><th>How you get it back</th><th>What else happens</th></tr>
+<tr><td class="n">1</td><td>Windows</td><td><code>%LOCALAPPDATA%\Remindly\backups\set-aside-&lt;email&gt;-&lt;date-time&gt;.json</code></td><td>Settings → Backup and your phone → new "Set-aside data" list with Restore</td><td>Appearance, updater and notification preferences of the PC stay</td></tr>
+<tr><td class="n">2</td><td>Android</td><td>The app's <code>backups</code> folder, same naming</td><td>Settings → Backup &amp; Restore → same list with Restore</td><td>Alarms and geofences of the set-aside data are cancelled on that phone; the file is excluded from the "keep newest 7" clean-up</td></tr>
+</table>
+</div>
+
+<h2>5. What changes, and what does not</h2>
+<div class="flag"><b>⚑ Behaviour changes to approve</b>
+<ol>
+<li>Android: signing in a different Google ID no longer uploads the phone's existing data into it without asking.</li>
+<li>Android: the first sign-in on a phone that already has data now asks (cases B and D) instead of merging silently.</li>
+<li>Windows: turning sync on after changing the ID no longer uploads without asking. Wizard step 2 is replaced by the dialogs in section 2.</li>
+<li>Existing installs: on the first start after the update, a device that is already signed in with sync set up is linked to that ID silently. No question, nothing moves.</li>
+<li>Windows, until Profiles ships: "Keep separate" means set aside in a backup.</li>
+<li>Global only, no per-tab setting. An account applies to the whole app, so the "global and per-tab" rule is flagged as not applicable here.</li>
+</ol></div>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Companion</th><th>What this item carries</th></tr>
+<tr><td class="n">1</td><td>Exception handling</td><td>Every cloud read in the check is guarded; any failure lands in case G and never falls through to an upload</td></tr>
+<tr><td class="n">2</td><td>Logging</td><td><code>Logger.e</code> on Android and <code>Log.Error</code> on Windows for each failed check, each set-aside write and each refused merge; e-mail addresses shortened in logs</td></tr>
+<tr><td class="n">3</td><td>Tests</td><td>One pure decision function per platform, tested for all 9 cells of the table plus the upgrade case. End-state test in your terms: "after signing in a second ID and choosing Keep separate, the second ID's cloud area holds none of the first ID's records". Each test run once against today's code, where it must fail</td></tr>
+</table>
+</div>
+<p class="cap">Automated: the decision logic, the set-aside file writing, the upgrade linking. Device only: real sign-ins with two Google IDs, the Google chooser, alarms and geofences after a set-aside, then close and reopen, then reboot.</p>
+
+<h2>6. Decisions for this design (answered 01-Dec-2026)</h2>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Question</th><th>Answer</th></tr>
+<tr><td class="n">12</td><td>Case D: which choice is pre-selected?</td><td>(a) Merge both, as Windows does today</td></tr>
+<tr><td class="n">13</td><td>How long are set-aside files kept?</td><td>(a) Until you delete them yourself</td></tr>
+<tr><td class="n">20</td><td>How the work is split into PRs</td><td>(a) One PR per design; this one first</td></tr>
+<tr><td class="n">21</td><td>The behaviour changes flagged above</td><td>(a) Approved as written</td></tr>
+</table>
+</div>
+
+<h2>7. As built (differences from the drawings, found while building)</h2>
+<div class="scroll">
+<table>
+<tr><th class="n">SrNo.</th><th>Platform</th><th>Point</th><th>What the build does</th><th>Why</th></tr>
+<tr><td class="n">1</td><td>Android</td><td>"Cancel" on sheets B, D, F</td><td>Switches Cloud sync off and keeps the Google sign-in. "Sign out" on sheet G signs out, as drawn</td><td>The Google sign-in also serves Forgot-PIN recovery and the calendar read</td></tr>
+<tr><td class="n">2</td><td>Android</td><td>Existing account (C, D merge, F merge)</td><td>The account's settings document, which carries the lists, arrives first. The phone remembers that it is waiting, so closing the app before they arrive does not change this (review finding on PR #33)</td><td>Before, the phone sent its own settings first and could replace the account's lists</td></tr>
+<tr><td class="n">3</td><td>Android</td><td>Keep separate / Start blank / Account's data only</td><td>After the set-aside the now-empty phone is checked again, giving case A or C</td><td>One path decides new or existing, so the right first-exchange rule applies</td></tr>
+<tr><td class="n">4</td><td>Windows</td><td>Dialog B, "Copy this PC's data into this account"</td><td>Adds the line "Lists reach the cloud after Remindly on your phone has signed in to this Google ID with Cloud sync on"</td><td>Windows cannot create the list settings of a brand-new account (existing rule)</td></tr>
+<tr><td class="n">5</td><td>Windows</td><td>Case E</td><td>A short step: "This PC already belongs to this Google ID" with "Turn sync on"</td><td>After a sign-out sync is paused, so one tap is needed to resume</td></tr>
+<tr><td class="n">6</td><td>Both</td><td>Sheet dismissed without a choice (Android), wizard closed (Windows)</td><td>Nothing syncs; Settings shows whose data the device holds and a way back into the check</td><td>Not drawn in round 1</td></tr>
+<tr><td class="n">7</td><td>Android</td><td>The one-line message for cases A and C and after a choice</td><td>Shown as a toast, not as the snackbar in the drawing</td><td>The message must appear on whichever screen is open; a snackbar belongs to one screen</td></tr>
+<tr><td class="n">8</td><td>Android</td><td>Where the set-aside copy is kept</td><td>In the app's private storage (the copy Settings lists, restores and deletes), plus a best-effort second copy beside the daily backups in Documents/Remindly</td><td>The private copy cannot be removed by a file manager or by the keep-newest-7 clean-up</td></tr>
+<tr><td class="n">9</td><td>Android</td><td>An account that has records but no settings document (filled by Windows only)</td><td>The phone writes the settings document on its first sync. "The account's settings arrive first" (row 2) applies only when the account has a settings document</td><td>Review finding on PR #33: otherwise the document stayed missing and Windows kept reporting "Cloud list settings are not initialized"</td></tr>
+<tr><td class="n">10</td><td>Android</td><td>Cancel, Sign out or a dismissed sheet while a confirmed merge is still reading the cloud</td><td>The merge is dropped: no backup, no link, no upload. The next check asks again</td><td>Review finding on PR #33: the merge used to finish after Cancel</td></tr>
+<tr><td class="n">11</td><td>Android</td><td>What a set-aside clears besides lists and records</td><td>Also the settings that name them: group and list icons, the list order, the default list. They are saved in the set-aside copy and come back on Restore. Windows already cleared them</td><td>Review finding on PR #33: the first ID's list names would have been uploaded in the second ID's settings</td></tr>
+<tr><td class="n">12</td><td>Android</td><td>Untracked spend per month (entered at "Trip done")</td><td>A set-aside moves it into the set-aside copy and clears it on the phone. Restore returns months the phone lacks. The calendar choice stays, as a phone preference</td><td>Decided 01-Dec-2026 (questions 22 and 23): spend is the person's data, not a preference</td></tr>
+<tr><td class="n">13</td><td>Android</td><td>"Merge both" / "Merge into…" on an account that has data</td><td>The account's records are read first and merged into the phone (newer change wins, deletions included); then the phone is linked and sends what the account lacks. If they cannot be read: "Could not check this account", nothing uploaded</td><td>Review finding on PR #33: the phone used to send its records first and could put an older version over a newer one</td></tr>
+<tr><td class="n">14</td><td>Android</td><td>Untracked spend in a merge and in backups</td><td>Months only the phone had are kept through the merge; for a month both have, the account's amount stands. Data backups now hold the spend; importing returns months the phone lacks</td><td>Review finding on PR #33: the phone's amounts were lost and the pre-merge backup did not hold them</td></tr>
+<tr><td class="n">15</td><td>Android</td><td>Restore of a set-aside copy: prices per shop</td><td>The newer price or deletion wins; an older copy no longer rolls a price back</td><td>Review finding on PR #33</td></tr>
+<tr><td class="n">16</td><td>Android</td><td>Calls around a set-aside</td><td>A call still counting down to Done is not written back after the set-aside. Restore arms the next occurrence and a running snooze of the restored calls again</td><td>Review findings on PR #33</td></tr>
+<tr><td class="n">17</td><td>Android</td><td>Until the account's settings have arrived</td><td>Nothing of the phone's settings is sent, also after a preference is changed; the first settings that arrive are adopted. A preference changed on the phone in that window takes the account's value</td><td>Review finding on PR #33</td></tr>
+<tr><td class="n">18</td><td>Android</td><td>A Settings page that is open during a set-aside, a link or the download</td><td>Its "Discard" restores the state after that moment, never the previous Google ID's topics, icons or spend. Changes made on that page before signing in are no longer listed when leaving</td><td>Review finding on PR #33</td></tr>
+</table>
+</div>
+
+<div class="note"><b>Google sign-in for extra IDs — checked 01-Dec-2026</b><br>
+Google Auth Platform → Audience for project <code>remindly-5c1e6</code> reads: Publishing status <b>In production</b>, user type External, 4 of 100 users. No test-user step is needed for a second Google ID. Read in the browser; nothing was changed.</div>
+
+</div>
+</body>
+</html>

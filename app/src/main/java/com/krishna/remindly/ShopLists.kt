@@ -449,5 +449,6 @@ fun shareOrderFor(items: List<Item>, mode: String, products: List<Product>): Lis
  *  at them), so the current ones are kept and the mirror is rebuilt from them. */
 fun keepListData(snapshot: AppSettings, current: AppSettings): AppSettings =
     mirrorTaskListsIntoSettings(mirrorListsIntoSettings(snapshot.copy(
-        shopLists = current.shopLists, taskLists = current.taskLists
+        shopLists = current.shopLists, taskLists = current.taskLists,
+        shopUntracked = current.shopUntracked      // v2.22: spend is data too; no settings page edits it
     )))

@@ -9,6 +9,184 @@ Standing rule: **no code change of any kind without explicit approval** — plan
 
 Krishna requested a list before adding tasks, similar to the Shop task page, and approved the Shop-style HTML design and PR implementation. Tasks now opens on list cards; create a list before adding a new task. Existing groups migrate to lists, and ungrouped tasks remain in Unsorted. List deletion retains tasks and reminders. The new opening view has a global default (On) and Tasks Inherit/On/Off override. See `docs/TASK-LISTS.md`, the approved HTML prototype and the device checklist. Release numbering remains unchanged.
 
+## Approved request — Login check: new or existing account (1 December 2026, unreleased PR, issue #32)
+
+Krishna (30-Nov / 1-Dec-2026): "Does your login also detect new user login or existing user login? … it should detect that this has been logged in for the 1st time either in Windows, macOS or Android." He approved design `docs/design/remindly-2.21.0.D2-design.html` with decisions 9a (ships first, on its own), 10a (new account + device data: ask every time), 11a (another ID's data: keep separate), 12a (existing account + unlinked data: merge pre-selected), 13a (set-aside files kept until deleted), 20a (one PR per design) and 21a (the flagged behaviour changes), and gave the build trigger ("lets implement using GHPR"). Version: automatic from the PR title (feature → 2.22.0); nothing pre-numbered by hand.
+
+ROOT CAUSE (read in 2.21.0): neither app compared the signed-in Google ID with the owner of the data on the device. Sign-out keeps all local data on both apps. Android leaves the Cloud sync switch on after sign-out, so the next sign-in (any ID) started `SyncRepo` and the local observers pushed the records to `/users/{new uid}`. Windows paused sync at sign-out, and `Resume()` only required "signed in + set up once on this PC", so turning sync back on uploaded the PC's data into whichever ID was signed in.
+
+THE RULE: after Google confirms who signed in and BEFORE anything is uploaded, two facts decide one of seven outcomes — whose data is on the device (empty / unlinked / same ID / other ID) and whether the ID's cloud area is empty (no settings document and no item, call, place or shop). A new account on an empty device starts fresh (A); an existing account on an empty device downloads (C); unlinked data asks (B: copy in or start blank, nothing pre-selected; D: merge both pre-selected, or the account's data only); the same ID syncs as before (E); another ID's data stops (F: keep separate pre-selected, or merge after a second confirmation); a check that cannot be done uploads nothing (G).
+
+| SrNo. | Platform | What was built | Files |
+|---|---|---|---|
+| 1 | Windows | Pure decision logic, gate, set-aside naming, clearing | `windows/src/Remindly.Core/Sync/LoginCheck.cs` |
+| 2 | Windows | Account link (`CloudLinkedUid`, `CloudLinkedEmail`, `CloudLinkChecked`): PC-only, never published | `Remindly.Core/Models.cs` |
+| 3 | Windows | Cloud-area probe (one-document pages, reads only; any failure = Unknown) | `Remindly.Core/Sync/FirestoreTransport.cs` |
+| 4 | Windows | The gate inside the sync engine: `SetEnabled`, `SyncCycleAsync` and the mid-cycle session check | `Remindly.Core/Sync/DesktopCloudSync.cs` |
+| 5 | Windows | Set-aside copy (written, read back, never rotated) and its list | `Remindly.Core/Storage.cs`, `Remindly.App/Services/AppState.cs` |
+| 6 | Windows | Check, choices, one-time upgrade link | `Remindly.App/Services/CloudAccount.cs` |
+| 7 | Windows | Wizard step 2 replaced by the dialogs A/C, B, D, E, F, G | `Remindly.App/Views/CloudSetupWindow.cs` |
+| 8 | Windows | Account & Sync shows the owner; Backup lists set-aside data with Restore / Delete | `Remindly.App/Views/SettingsView.cs` |
+| 9 | Android | Pure logic, `LoginGate` (link in device prefs, check, choices), `SetAside` (copy, clear, restore) | `app/.../LoginCheck.kt` |
+| 10 | Android | Sheets B, D, F, G (house `EditorSheet`: 25% clearance, one-row buttons), Settings rows | `app/.../LoginCheckUi.kt`, `MainActivity.kt`, `SettingsScreen.kt` |
+| 11 | Android | The gate in `startIfEnabled` and in all five push functions; an account change detaches first; first-exchange rule | `app/.../Sync.kt` |
+| 12 | Android | Upgrade link at app start; whole-store replace for chains and products; named backups | `RemindlyApp.kt`, `Stores.kt` |
+
+⚑ BEHAVIOUR CHANGES (items 1 to 6 announced in the design and approved as 21a; items 7 to 9 were found while building and are stated here before any release):
+1. Android: signing in a different Google ID no longer uploads the phone's existing data into it without asking.
+2. Android: the first sign-in on a phone that already has data asks (B, D) instead of merging silently.
+3. Windows: turning sync on after changing the ID asks first; wizard step 2 is replaced by the account check.
+4. Existing installs: a device already signed in with sync set up is linked to that ID once, silently. Nothing moves.
+5. Windows, until Profiles ships: "Keep separate" means set aside in a backup.
+6. Global only, no per-tab setting: an account applies to the whole app (flagged against the global-and-per-tab rule).
+7. ⚑ Android: "Cancel" on a question switches Cloud sync OFF and keeps the Google sign-in, because that sign-in also serves Forgot-PIN recovery and the calendar read. The design only said "Cancel". ("Sign out" on the failed-check sheet signs out, as designed.)
+8. ⚑ Android: when the account already has data (C, D-merge, F-merge), the account's settings document — which carries the lists — wins the first exchange. Before, the local observer sent the phone's settings document first. Related to open issue #23; only the first exchange after a link is changed here.
+9. ⚑ Android: after an account change inside one app session the "already sent" marks are cleared and the linked data is offered once, so an explicit merge really uploads. Before, such records were skipped until the app restarted.
+10. ⚑ Android (review fix, PR #33): point 8 applies only when the account HAS a settings document. An account with records but no settings document (filled by Windows only) gets the phone's settings on the first sync, so the document is created. An unusable document (older sync schema, or empty) counts as "none".
+11. ⚑ Android (review fix, PR #33): Cancel, Sign out, a dismissed sheet or a different Google ID while a confirmed merge is still reading the cloud drops the merge. No backup is written, the link is not changed, nothing uploads.
+12. ⚑ Android (review fix, PR #33): a set-aside also clears the settings that name the removed lists and groups (`groupIcons`, `shopGroupOrder`, `shopDefaultGroup`, `shopDefaultListId`). They are kept in the set-aside copy; Restore brings back icons and the default list, and what the phone has now wins. Windows already cleared these four.
+
+REVIEW FIXES (automated review of commit fff06f5, three findings, all confirmed against the code and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix | Windows |
+|---|---|---|---|---|
+| 1 | Records but no settings document: the phone's first settings upload was suppressed and never released | `probeCloud` answered HAS_DATA for either; `primeFirstSync(0)` then waited for a document that does not exist. Windows uploads records without a settings document when the PC has no lists (`CloudListSettings.Reconcile`) | The probe returns `CloudProbe(area, settingsDoc)`; `firstSyncSettingsStamp` resets the stamp only when a usable settings document exists | not affected — Windows never writes the settings document |
+| 2 | Cancel during an in-flight merge still linked the phone to the second ID | `choose` awaited the probe and then called `finish` without looking at what happened meanwhile | A question counter is bumped by Cancel, Sign out, Later, Try again and sign-out; `choose` compares it and the signed-in ID after the read and stops | not affected — the wizard's check has a cancellation token and `Proceed` does not wait on the network |
+| 3 | Set-aside left the first ID's list names in the settings | `clearDevice` emptied five list fields; four name-carrying fields stayed and `settingsForSync` uploads the whole settings object | `withoutListNames` clears all nine; the set-aside copy keeps the four and Restore returns them | already correct — `LoginCheck.Cleared` resets the same four |
+
+Tests for the fixes (Android, 10 added): the stamp rule with and without a settings document; the usable-document rule; an account with records but no settings document (cases C and D); Cancel, a dismissed sheet and a changed Google ID during the cloud read, with the end state "switching sync on asks again"; the negative control (no Cancel → the merge goes through); list names absent from the settings that would be uploaded, with the negative control (clearing only the lists leaves them); Restore of icons and the default list; an older set-aside copy still reads. Removing the three fixes makes 6 of these tests fail.
+
+DECIDED 1 December 2026 (Krishna: "use recommendation", questions 22 to 24)
+
+| SrNo. | Question | Decision | Done |
+|---|---|---|---|
+| 22 | Untracked spend per month (`shopUntracked`, entered at "Trip done") stayed on the phone after a set-aside and would ride the settings into the second ID | Clear it and keep it in the set-aside copy | ⚑ Android: `withoutAccountData` clears it; the copy holds it; Restore returns months the phone lacks and keeps the phone's amount for months it has (restoring twice adds nothing up). A phone whose only data is untracked spend now counts as "has data", so it is asked instead of linked silently. Windows has no such field |
+| 23 | `calendarAccount` (the e-mail of the device calendar Remindly reads) also stays in the settings after a set-aside | Leave as is: it is a preference about calendars on this phone | no change |
+| 24 | The automated reviewer had not seen the fix commits | Ask it to review again | review requested on PR #33 after the push |
+
+REVIEW FIXES, ROUND 2 (automated review of commit 178f706, requested per decision 24; three findings, all confirmed against the code and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 4 | P1 — a merge replayed the phone's records before the account's were read, so an older phone version could overwrite a newer one (or a deletion marker) in the account when both hold the same id | Pushes are plain `.set()` writes and the "already sent" marks are cleared for a new account; the same start-up behaviour is open issue #23, defect 3 | ⚑ "Merge both" / "Merge into…" on an account that has data now reads the account's records from the server first and merges them into the phone with the listeners' own rule (newer change wins, deletion markers included). Only then is the phone linked. If the records cannot be read, the sheet says the check failed and nothing is uploaded. Cancel during the read drops the merge |
+| 5 | P2 — the phone's untracked spend was lost in a merge (the account's settings win the first exchange) and the pre-merge backup did not hold it | `applySettings` adopts the account's map; `exportDataJson` had no spend field | ⚑ The phone's spend stays in its settings and is merged at the first exchange after the link: months only the phone had are kept; for a month both have, the account's amount stands. ⚑ Data backups (daily, manual, pre-merge) now carry the spend; merge-import returns months the phone lacks, replace-import replaces it, files from before 2.22 change nothing |
+| 6 | P2 — restoring a set-aside copy took the copy's product–shop link whenever both had one | `associateBy` kept whichever came last | `mergeLinks`: the newer of "last price at" / "deleted at" wins; a tie keeps the phone's. Other restore merges already went by timestamp |
+
+Tests for round 2 (Android, 9 added, 697 in total): the merge end state (for every shared id the phone holds a version at least as new as the account's, deletion marker included, and the backup holds the phone's own versions) with its negative control; unreadable account records (nothing linked, no backup, the step refuses on its own, retry works); Cancel during the read; spend through a merge with its negative control; the kept spend never reaching a different ID; data backups with spend; link merge rule with its negative control. With the fixes removed 3 of them fail.
+
+REVIEW FIXES, ROUND 3 (automated review of commit 58a33de; two findings, both confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 7 | P1 — a call ticked Done with the move-to-Done countdown still running was written back after "Keep separate", into the second ID's phone | `CallEngine.startComplete` keeps the record in a delayed job; `clearDevice` cancelled the alarms but not the job (items were already covered by `Engine.cancelPending`) | `clearDevice` calls `CallEngine.cancelPending` for every call and dismisses an "Undo" message still on screen (it holds a removed record too) |
+| 8 | P2 — Restore of a set-aside copy brought a recurring call back without its alarm | The set-aside cancels every call alarm; `rescheduleAll` re-arms items and shopping days only | Restore arms, for the restored calls, what is still ahead: the next occurrence of a recurring call that is not done, and a running snooze (`callRearms`). Nothing in the past is armed |
+
+Tests for round 3 (Android, 4 added, 701 in total): the countdown case end to end with its negative control (clearing the store alone lets the call come back), Restore re-arming with a past occurrence left alone, and the pure rule.
+
+REVIEW FIXES, ROUND 4 (automated review of commit c03dd98; one finding, confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 9 | P2 — "the account's settings arrive first" was remembered only in memory. If the app was closed after the link and before the account's settings arrived, the next start sent the phone's settings (stamp 0) over the account's settings and lists | `remoteWinsFirst` is a field of `SyncRepo`; a new process starts with "nothing sent yet" and the start-up observer sends the settings with a plain `.set()` | The wait is saved on the phone with the link (`awaitSettings`, device-only, cleared on any link change) and honoured at every start until the account's settings arrive or the server says it has none to adopt. Also fixed on the way: a phone whose settings stamp was already 0 (settings never edited) was not made to wait at all |
+
+Tests for round 4 (Android, 4 added, 705 in total): closing and reopening before the settings arrive (start-up upload still held, wait ends on arrival) with its negative control; a phone with stamp 0; a wait never outliving its link; a new account or one without a settings document is not waited for.
+
+REVIEW FIXES, ROUND 5 (automated review of commit 8188d19; two findings, both confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 10 | P1 — a preference changed after the link and before the account's settings arrived got a newer stamp; the phone then sent its not-yet-merged settings over the account's and skipped the account's document as "older" | `pushSettings` only compared stamps; `applySettings` returns early when the remote stamp is not newer | ⚑ While the account's settings are awaited `pushSettings` sends nothing, and the first document that arrives is adopted whatever the stamps say (lists merge per id as always; a preference changed on the phone in that window takes the account's value). If the server reports no adoptable document, the wait ends and the phone's settings are sent |
+| 11 | P1 — "Keep separate" done from an open Settings page left that page's snapshot holding the first ID's settings; "Discard" in the leave guard put its Learn topics, icons and spend back, and sync would upload them | `keepListData(snapshot, current)` restores everything except the two list fields | ⚑ An account boundary (set-aside, link, arrival of the account's settings) rebases every open settings snapshot to the current settings (`LoginGate.accountEpoch`, followed in `MainScaffold`). `keepListData` also keeps the current untracked spend, which no settings page edits. Side effect: preference changes made in an open Settings page before signing in are no longer listed by the leave guard |
+
+Tests for round 5 (Android, 4 added and 1 retired, 708 in total): a preference changed during the wait (held, account's document still adopted) with its negative control; Discard after a boundary with its negative control; link and arrival as boundaries, ordinary sync not. The Compose wiring of the rebase is not covered by a unit test (device check LC31).
+
+REVIEW FIXES, ROUND 6 (automated review of commit 20e5996; one finding, confirmed and fixed, plus its Android siblings)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 12 | P2 — Windows: an Undo still on the snackbar after "Keep separate" holds a record of the previous Google ID (`CallsView` → `state.UpsertCall(current)`) and writes it back into the newly linked account | `MainWindow._undo` is not touched by `AppState.SetAside`; the snackbar lives 6 seconds | `AppState.DataSetAside` is raised after the set-aside; the main window hides the snackbar (dropping its Undo) and cancels the Done countdowns. The countdown commits themselves were already safe: they re-read the record and find none |
+
+Class sweep on Android for the same thing (a timed Undo holding the record itself): `Ack` was already dismissed by the set-aside (round 3); the bulk "→ Done" Undo in the lists and the Undo / pending delete of the Scheduled alerts page now drop at an account boundary too.
+
+No automated test for round 6: the Windows snackbar and the two Compose states live in UI code that the unit tests do not reach (Windows app code is compiled and smoke-tested by CI only). Device checks LC33 and LC34.
+
+REVIEW FIXES, ROUND 7 (automated review of commit 6d55406; one finding, confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 13 | P1 — after a restart the settings listener can answer first from the phone's own Firestore cache (filled by the account check). That cached copy ended the wait, and the merged result could then be sent over newer settings another device wrote meanwhile | `applySettings` did not look at `isFromCache`; `stopWaiting` already did | A cached snapshot is shown (adopted) but does not end the wait; only a server-backed one does. The settings listener now includes metadata changes, so the step from cache to server arrives even when the document is unchanged |
+
+Test for round 7 (Android, 1 added, 709 in total): a cached copy is shown and keeps the hold; the server copy releases it.
+
+REVIEW FIXES, ROUND 8 (automated review of commit 31cdc53: code review without findings; security review one finding, confirmed and fixed on Android)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 14 | P2 — an editor that is open when data is set aside (the check can finish while one is open at app start) keeps a copy of its record; `editorSaveBase` falls back to that copy when the live record is gone, so Save writes it into the newly linked account | `editorSaveBase(snapshot, live) = live ?: snapshot`; editors live in `remember` state all over the screens | ⚑ After a set-aside the whole main screen is composed again (`key(LoginGate.setAsideEpoch)` around `MainScaffold`): every open editor, dialog, Undo bar and settings snapshot is dropped in one place. The checkout prompt, which holds its item outside the screen, is cleared too. The person stays on the tab they were on |
+
+No unit test reaches the Compose tree; the test asserts the counter and the prompt. Device check LC35.
+
+REVIEW FIXES, ROUND 9 (automated security review of commit bc7f61a; one finding, confirmed and fixed on Windows)
+
+| SrNo. | Finding | Confirmed how | Fix |
+|---|---|---|---|
+| 15 | P2 — Windows: a call-back alert window that is open during "Keep separate" keeps the call it was opened for; its Done / Snooze buttons write that copy back (`CompleteCall(call)` / `SnoozeCall(call)`), into the newly linked account | The item buttons of the same window re-read the record by id; the call buttons used the captured one | The call buttons act on the live record, like the item buttons, and do nothing when it is gone. Open alert windows are closed when data is set aside (`ReminderService.CloseAlerts`). Android alert screens and notification actions already work by id |
+
+No automated test (Windows app code; compiled and smoke-tested by CI). Device check LC36.
+
+REVIEW FIXES, ROUND 10 (two more findings of the reviews of 6d55406 and bc7f61a)
+
+| SrNo. | Finding | Confirmed how | Result |
+|---|---|---|---|
+| 16 | P2 — a merge took the account's tasks into the phone before the account's lists were there; reconciling them cleared the list of every task whose list the phone did not know, and that altered task was then sent back | `seedTaskLists` / `seedShopLists` clear `listId` (and `group`) of a stamped item whose list is not on the phone; the merge added in round 2 applied the records before the settings | Fixed: the merge also reads the account's settings document and merges its lists into the phone (per id, latest wins) before its records. Test with negative control |
+| 17 | P2 (security review) — a phone that holds only names a person typed (Learn topics, group names, icons) counts as empty, so a first sign-in links it without the copy-or-blank question and the names are uploaded with the settings | True as described: `blobHasData` counts records, lists and spend only. This was the rule from the first build and a test pins it ("a phone with only groups is still empty") | NOT changed: it reverses a rule of the approved build. Decided 2 December 2026 (question 26): leave as is. A phone that belongs to a different Google ID is always asked, so names never cross from one ID to another on this path |
+
+Related, older than this PR and not changed (from reading the code, not reproduced): on an ordinary first download the items can arrive before the settings; `TaskListStore.reconcile` would then clear the list of tasks whose list has not arrived yet (on the phone only; echo suppression keeps that from being sent). Worth its own issue.
+
+Tests for round 10 (Android, 2 added, 711 in total).
+
+Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
+
+Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.
+
+DECIDED 2 December 2026 (Krishna: "proceed with your recommendation", questions 25 to 27)
+
+| SrNo. | Question | Decision | Done |
+|---|---|---|---|
+| 25 | A month for which both the phone and the account have untracked spend, on "Merge both" | Keep the account's amount; the phone's amount stays in the pre-merge backup | as built, no change |
+| 26 | A phone that holds only typed names (Learn topics, group names, icons) counts as empty, so its first sign-in is not asked (review finding 17) | Leave as is: the rule of the first build. A phone linked to a different Google ID is always asked | no change; the finding stays open on the PR as "won't change" |
+| 27 | Re-run the automated reviewer on the last two commits | Yes | run on 5a5b1e5 on 2 December 2026: code review and security review both without findings |
+
+Known wart, not changed: on a phone that holds only shops, places or untracked spend the sheet reads "0 items, 0 call reminders and 0 lists", because the count line names those three kinds only.
+
+CLASS SWEEP — every path that can start a sync or an upload (the implicated mechanism), dispositioned:
+
+| SrNo. | Site | Disposition |
+|---|---|---|
+| 1 | Windows `DesktopCloudSync.SetEnabled` (called by StartExistingAccount, SignInAsync, Proceed, Pause, Resume, OnAuthChanged) | fixed — refuses to start the loop unless linked to the signed-in ID |
+| 2 | Windows `DesktopCloudSync.SyncCycleAsync` (the loop and "Sync now") | fixed — throws the not-linked message before any read or write; re-checked mid-cycle |
+| 3 | Windows `CloudAccount.Resume` (Settings switch, wizard case E) | fixed — requires the link; the Settings switch opens the wizard when unlinked |
+| 4 | Windows `AppState.Import` / `ApplyCloud` / `DataStore.MergeInto` | safe — settings come from the current PC, so an import or cloud merge never changes the link (test) |
+| 5 | Windows `AppState.Export` | safe — the link travels in the file but an import ignores it (test) |
+| 6 | Android `SyncRepo.startIfEnabled` (app start, `linkFromGoogle`, Settings switch, LoginGate) | fixed — gate first; a different uid detaches the listeners before anything else |
+| 7 | Android `pushItems`, `pushCalls`, `pushPlaces`, `pushShops`, `pushSettings` | fixed — all five take the uid from `gatedUid()` |
+| 8 | Android remote listeners | safe — attached only inside the gated `startIfEnabled` |
+| 9 | Android `ShareStore` (list sharing by e-mail, `/shares`) | not changed — rides the sign-in, not the sync switch; sends a list only on an explicit share. Out of scope for #32 |
+| 10 | Android backups (`exportDataJson`, `exportSettingsJson`, `exportJson`) | safe — the link lives in device prefs and is in none of them (test) |
+
+THREE COMPANIONS
+1. Exception handling — every cloud read of the check is guarded and any failure is case G; the set-aside copy is written and read back before anything is cleared, and a failed write clears nothing; a choice made for a state that has changed is refused and the check runs again; a failed backup before a merge uploads nothing.
+2. Logging — `Log.Error` / `Log.Info` (Windows) and `Logger.e` tag `LOGIN` (Android) on each failed check, each set-aside write, each link and each refused step; e-mail addresses are shortened in logs.
+3. Tests — Windows `LoginCheckTests` (35 tests; suite 232 green locally): all cells, the gate against a counting fake Firestore ("after a second ID signs in none of the first ID's records reach its cloud area"), the probe, the set-aside copy surviving rotation, the upgrade link. Android `V222Test` (17, pure) and `V222LoginGateTest` (18, Robolectric with the real stores and AlarmManager; suite 677 green locally): every case A to G, keep-separate end to end (stores empty, every alarm type cancelled, one copy named after the first ID, phone re-checked and linked to the second ID), restore, delete, named backups surviving the daily clean-up.
+
+NEGATIVE CONTROLS (recorded): Windows — `Negative_control_without_the_gate_the_same_sign_in_uploads_the_first_ids_record` runs the engine with the gate off and asserts that the upload to `/users/uid-second/items/1` happens (1 write). Android — with `LoginGate.allows` replaced by the pre-2.22 behaviour (`uid != null`), 9 of the 18 `V222LoginGateTest` tests fail, including `afterASecondIdSignsIn_syncDoesNotStart_andThePersonIsAsked`; restored, 18 of 18 pass.
+
+AUTOMATED vs DEVICE ONLY — automated: decision logic, gate, probe (fake server), set-aside copy, alarm clean-up, upgrade link, sheet wording. Device only (DEVICE-CHECKLIST section LC, 20 steps): real sign-ins with two Google IDs, the Google account chooser, the browser sign-in on Windows, alarms and geofences after a set-aside followed by close/reopen and reboot, the look of the sheets and of the wizard in all four Windows designs. The wizard is not opened by the Windows UI smoke test (cloud is off there), so its rendering is device-checked only.
+
+KNOWN LIMITS — (a) Windows cannot create the list settings of a brand-new Google ID; "Copy this PC's data into this account" reaches the cloud only after the phone has signed in to that ID with Cloud sync on (existing rule in `CloudListSettings`; the dialog says so). (b) Android city, chain and product catalogues are local-only, so a set-aside copy holds them but the cloud never did. (c) macOS: no app; the pure logic in `Remindly.Core` is ready for one. Sharing, Firestore rules, OAuth settings, signing and the release workflow are unchanged.
+
+Google console check (01-Dec-2026, read in the browser, nothing changed): Audience → Publishing status **In production**, user type External, 4 of 100 users. No test-user step is needed for a second Google ID.
+
 ---
 
 ## NOTE — clock drift in old dates (recorded 08-Aug-2026, Krishna's decision: leave dates, add this note)

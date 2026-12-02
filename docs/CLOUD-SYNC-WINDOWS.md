@@ -8,8 +8,14 @@ it does not accept your Google password or an Android/Web OAuth client.
 
 1. Select **Sign in with Google** at the top right or in **Settings → Account & Sync**.
    In the browser, choose the Google account you use on Android.
-2. Confirm **Back up & enable two-way sync**. Windows saves a separate
-   `%LOCALAPPDATA%\Remindly\backups\pre-cloud-sync-*.json` before its first cloud write.
+2. Remindly checks the account before anything is uploaded (the **login check**, 2.22.0):
+   whose data is on this PC, and is the Google ID's cloud area empty? A new account on an
+   empty PC starts fresh and an existing account downloads, both without a question. If this
+   PC has data that is not linked to a Google ID, or data that belongs to a different ID,
+   Remindly asks first. Before it uploads this PC's records into an account it saves
+   `%LOCALAPPDATA%\Remindly\backups\pre-cloud-sync-*.json`; data that is set aside goes to
+   `backups\set-aside-<email>-<date-time>.json` and stays until you delete it
+   (Settings → Backup and your phone).
 3. On Android open **Settings → Google Account**, sign in with the same account and
    enable **Cloud sync (beta)**. Both devices require network access.
 4. Windows **Settings → Account & Sync** shows connection state, errors and **Sync now**.
@@ -60,6 +66,14 @@ Windows Data Protection API on the signed-in user's Windows profile.
   transport and Firebase rules are expanded. Do not label these as cloud-synced.
 - Windows retains local appearance, updater, tray and other desktop-only settings.
 - Sign-out stops syncing but does not delete local records or backups.
+- **Login check (2.22.0).** This PC's data is linked to one Google ID (Settings → Account & Sync
+  shows which). Sync runs only while the signed-in ID is that one: signing in a different ID,
+  or pressing Sync now, uploads nothing until the account check has been completed. A check
+  that cannot be done (offline, or the read is refused) uploads nothing. A PC that was already
+  syncing is linked to its ID once, automatically, after the update. The link is stored on the
+  PC only; it is never uploaded and an imported backup never changes it.
+- Windows cannot create the cloud list settings of a **brand-new** Google ID by itself. Its
+  lists reach the cloud after Remindly on Android has signed in to that ID with Cloud sync on.
 
 ## Verification checklist (two physical devices and backend)
 

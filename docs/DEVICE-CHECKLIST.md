@@ -181,6 +181,98 @@ X10 ☐ ⚑ Notifications denied (from X2): set a 1-minute Alarm item. Record wh
       sound yes/no, card yes/no. (Android normally hides the full-screen card when notifications are
       off. The permission text says "alarms may still sound" — confirm or correct it.)
 
+## LC. LOGIN CHECK (2.22.0, issue #32) — needs TWO Google IDs: "first" (has Remindly data) and "second"
+
+Automated: the decision table (all 9 cells), the upload gate, the set-aside copy, the alarm clean-up and the
+upgrade link. NOT automated: everything below. Persistence quartet on every state change: act → verify →
+close + reopen → verify → reboot → verify.
+
+ANDROID
+LC1 ☐ UPGRADE over 2.21 while signed in as "first" with Cloud sync on. EXPECT: no question, sync keeps running,
+      Settings → Google Account shows "This phone's data belongs to <first>". Error Logs: "LOGIN … already syncing".
+LC2 ☐ Sign out, sign in as "second" (a Google ID never used with Remindly). EXPECT: the sheet "This phone's data
+      belongs to <first>", Keep separate pre-selected, 25% clear space under the buttons. NOTHING of "first"
+      appears on another device signed in as "second".
+LC3 ☐ In LC2 tap Continue (Keep separate). EXPECT: the lists are empty, "New account. Starting fresh…" with the
+      set-aside note; Settings → Backup & Restore lists one set-aside copy named after "first".
+LC4 ☐ ⚑ ALARMS: before LC3 set a task of "first" to ring in 5 minutes. After LC3 wait. EXPECT: it does NOT ring.
+      Reboot and wait again: still silent. Also drive past a geofenced shop of "first": no arrival alert.
+LC5 ☐ Close + reopen, then reboot. EXPECT: still linked to "second", still empty, no sheet.
+LC6 ☐ Sign out, sign in as "first" again. EXPECT: the sheet again (the phone now belongs to "second"); Keep
+      separate → "Found your data. Downloading…" and the tasks, lists and settings of "first" return from the cloud.
+LC7 ☐ Settings → Backup & Restore → set-aside copy → Restore. EXPECT: its records are ADDED, nothing removed,
+      the copy stays; Delete asks and then removes it.
+LC8 ☐ FRESH INSTALL, add 3 tasks WITHOUT signing in, then sign in as "second". EXPECT: "This Google ID has no
+      Remindly data yet", NOTHING pre-selected, Continue greyed until a choice. Cancel → Cloud sync switch is
+      OFF, still signed in, tasks untouched.
+LC9 ☐ Same as LC8 but sign in as "first". EXPECT: "This Google ID already has data", Merge both pre-selected;
+      Continue → both sets present, and the lists of "first" are intact on the other device.
+LC10 ☐ Aeroplane mode, then sign in / switch Cloud sync on with an unchecked account. EXPECT: "Could not check
+      this account", nothing uploaded; Try again after reconnecting asks properly. Sign out works.
+LC11 ☐ Dismiss a sheet by swiping it down. EXPECT: Settings → Google Account shows "Cloud sync is waiting…" and
+      "Check this account"; nothing syncs until the check is completed.
+
+WINDOWS (installed AND portable)
+LC12 ☐ UPGRADE while signed in and syncing. EXPECT: no question; Account & Sync shows "This PC's data belongs to <first>".
+LC13 ☐ Sign out, sign in as "second". EXPECT: step 2 "This PC's data belongs to <first>", Keep separate
+      pre-selected. Continue → the PC shows "second"; the set-aside file is listed under Backup and your phone.
+LC14 ☐ In LC13 choose Merge instead. EXPECT: a second confirmation; Cancel there changes nothing.
+LC15 ☐ New data folder (no data), sign in as "first". EXPECT: no question, "Found your data. Downloading…".
+LC16 ☐ Add tasks without signing in, then sign in as "second". EXPECT: Continue disabled until a choice.
+      "Cancel sign-in" signs out; the tasks are untouched.
+LC17 ☐ With a different ID signed in than the PC's data belongs to, press Sync now. EXPECT: "This PC's data is
+      not linked to the signed-in Google ID…"; nothing uploaded.
+LC18 ☐ Disconnect the network, sign in. EXPECT: "Could not check this account"; Try again works after reconnecting.
+LC19 ☐ Restore and Delete a set-aside copy from Settings. Close + reopen, then restart Windows: state unchanged.
+LC20 ☐ All four designs (Fluent, Day Board, Command Dark, Today Hub): the wizard text is readable.
+LC21 ☐ ANDROID, review fix: Windows only, on a Google ID that has no data, add 2 tasks and NO list, sync. Then sign
+      in on the phone as that ID (empty phone). EXPECT: "Found your data. Downloading…". Now add a list on
+      Windows and press Sync now. EXPECT: it syncs; NO "Cloud list settings are not initialized".
+LC22 ☐ ANDROID, review fix: phone holds data of "first", sign in as "second", choose Merge into…, confirm Merge,
+      and press Cancel at once (slow network or aeroplane mode just after confirming helps). EXPECT: Cloud sync
+      OFF, Settings still says the data belongs to "first"; switching Cloud sync ON shows the sheet again;
+      nothing of "first" appears on another device signed in as "second".
+LC23 ☐ ANDROID, review fix: as "first" give a Buy list an icon and make it the default list. Sign in as
+      "second" → Keep separate. EXPECT on another device signed in as "second": no list name or icon of
+      "first" anywhere. Then Restore the set-aside copy: the list, its icon and the default list are back.
+LC24 ☐ ANDROID: as "first" finish a shopping trip with a bill higher than the ticked items (untracked spend
+      appears in the month's budget line). Sign in as "second" → Keep separate. EXPECT: the budget line shows
+      no untracked spend, on this phone and on another device signed in as "second". Restore the set-aside
+      copy: the untracked spend of that month is back; Restore again: the amount does not double.
+LC25 ☐ ANDROID, review fix: on device X signed in as "first" edit a task's title. On the phone (fresh install,
+      NOT signed in) import an older backup that holds the same task with the old title. Sign in as "first"
+      → Merge both. EXPECT on device X: the task keeps its NEWER title (the phone did not overwrite it), and a
+      task deleted on X stays deleted. Tasks only the phone had appear on X.
+LC26 ☐ ANDROID, review fix: aeroplane mode right after choosing Merge both. EXPECT: "Could not check this
+      account", nothing uploaded, no "Backup saved" message; Try again after reconnecting merges.
+LC27 ☐ ANDROID: phone (not signed in) has untracked spend for last month, the account for this month only.
+      Merge both. EXPECT: both months show their amounts, on the phone and on another device of the account.
+      Backup & Restore → export data → the file contains the spend.
+LC28 ☐ ANDROID, review fix: Settings → move-to-Done delay 30 s. As "first" tick a call reminder Done and, while
+      its countdown runs, sign in as "second" → Keep separate. Wait a minute. EXPECT: the Calls tab stays
+      empty, and nothing of "first" appears on another device signed in as "second".
+LC29 ☐ ANDROID, review fix: as "first" make a weekly call reminder due in 10 minutes. Keep separate as "second",
+      then Restore the set-aside copy. EXPECT: the call reminder rings at its time.
+LC30 ☐ ANDROID, review fix: aeroplane mode ON right after "Found your data. Downloading…" appears on an empty
+      phone signed in as "first", then swipe the app away, aeroplane mode OFF, open the app. EXPECT: the lists
+      and settings of "first" arrive on the phone, and on another device of "first" no list is lost.
+LC31 ☐ ANDROID, review fix: open Settings as "first" (who has a Learn topic and a group icon), sign in as
+      "second" there → Keep separate. Change one switch, leave Settings, tap Discard. EXPECT: no topic or icon
+      of "first" comes back, here or on another device signed in as "second".
+LC32 ☐ ANDROID, review fix: empty phone, sign in as "first" and at once flip one Settings switch (before the
+      lists appear). EXPECT: the lists of "first" still arrive, and no list is lost on another device of "first".
+LC33 ☐ WINDOWS, review fix: tick a call back Done so the snackbar shows Undo, then at once turn sync on for a
+      different Google ID → Keep separate → close the wizard. EXPECT: the snackbar is gone; no call of the
+      first ID comes back.
+LC34 ☐ ANDROID, review fix: tick a whole group Done (the "N items → Done · Undo" bar shows), then sign in as a
+      different ID → Keep separate. EXPECT: the Undo bar is gone and the lists stay empty.
+LC35 ☐ ANDROID, review fix: phone with data not linked to any ID, Cloud sync ON, signed in as a new ID with the
+      question postponed (sheet swiped away). Close and reopen the app and at once open a task for editing.
+      When the sheet appears choose Start blank. EXPECT: the editor is closed, you are on the same tab, the
+      lists are empty; no task of the earlier data can be saved back.
+LC36 ☐ WINDOWS, review fix: let a call-back alert pop up and leave it open. Turn sync on for a different Google
+      ID → Keep separate. EXPECT: the alert window closes; the Calls page stays empty.
+
 ## W. IN-APP UPDATES + SHOPPING-LIST FEATURES (v2.9 N47+N45)
 
 W1. INSTALL 2.9 from the GitHub release (or the repo's releases/ folder) over 2.8: data intact.

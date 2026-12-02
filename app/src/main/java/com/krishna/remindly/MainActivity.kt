@@ -155,8 +155,14 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             RemindlyTheme {
-                NotifyCard()   // v1.81 (Q15): shown when a Notify tap asked for an item
-                MainScaffold(openTab)
+                // v2.22 (login check): after a set-aside the whole screen is built again. An editor, dialog or
+                // Undo that was open holds a copy of a removed record and would save it into the new account.
+                val setAsides by LoginGate.setAsideEpoch.collectAsState()
+                androidx.compose.runtime.key(setAsides) {
+                    NotifyCard()   // v1.81 (Q15): shown when a Notify tap asked for an item
+                    MainScaffold(openTab)
+                }
+                LoginCheckHost()   // v2.22: the login-check sheets (cases B, D, F, G), wherever the person is
             }
         }
     }
@@ -227,6 +233,16 @@ fun MainScaffold(initialTab: Int) {
     var pendingDiff by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
     // v2.00 (N31): Shop Settings leave-guard — same snapshot/diff/popup as Task-mode Settings.
     var shopSettingsSnapshot by remember { mutableStateOf<AppSettings?>(null) }
+    // v2.22 (login check): data set aside, a Google ID linked or the account's settings downloaded while a
+    // settings page is open. Its snapshot then describes the state BEFORE that, and "Discard" would put the
+    // previous account's topics, icons and spend back (and sync would upload them). Rebase every open one.
+    val accountEpoch by LoginGate.accountEpoch.collectAsState()
+    LaunchedEffect(accountEpoch) {
+        val now = SettingsStore.s.value
+        settingsSnapshot = snapshotAfterAccountChange(settingsSnapshot, now)
+        shopSettingsSnapshot = snapshotAfterAccountChange(shopSettingsSnapshot, now)
+        gearSnapshot = snapshotAfterAccountChange(gearSnapshot, now)
+    }
     var pendingShopTab by remember { mutableStateOf<Int?>(null) }
     var pendingMode by remember { mutableStateOf<String?>(null) }
 

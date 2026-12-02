@@ -69,6 +69,12 @@ public sealed class SettingsView : ScrollViewer, IPage
             sync.Children.Add(Ui.Sub($"Status: {SyncStatusText.Label(current?.Status)} · " +
                 $"Last successful sync: {(current?.LastSuccessAt > 0 ? Clock.ToLocal(current.LastSuccessAt).ToString("dd MMM yyyy, HH:mm") : "Never")}"));
             if (!string.IsNullOrEmpty(current?.LastError)) sync.Children.Add(Ui.Sub("Sync error: " + current.LastError));
+            if (!string.IsNullOrEmpty(s.CloudLinkedUid))
+                sync.Children.Add(Ui.Sub("This PC's data belongs to " +
+                    (string.IsNullOrWhiteSpace(s.CloudLinkedEmail) ? "a Google ID" : s.CloudLinkedEmail) +
+                    (cloud.SignedIn && !cloud.LinkedToSignedIn ? " — a different Google ID is signed in, so nothing syncs until the account is checked." : ".")));
+            else if (cloud.SignedIn)
+                sync.Children.Add(Ui.Sub("This PC's data is not linked to a Google ID yet. Open Account / Setup to check the account; nothing syncs until then."));
             if (current?.Status == Remindly.Core.Sync.CloudStatus.Syncing)
                 sync.Children.Add(new ProgressBar { Value = current.Progress, Maximum = 100, Height = 6, Margin = new Thickness(0, 8, 0, 8) });
             sync.Children.Add(Ui.Row(
@@ -88,7 +94,7 @@ public sealed class SettingsView : ScrollViewer, IPage
                 try
                 {
                     if (!enabled) cloud.Pause();
-                    else if (!s.CloudSyncSetupComplete) OpenCloudWizard();
+                    else if (!s.CloudSyncSetupComplete || !cloud.LinkedToSignedIn) OpenCloudWizard();
                     else cloud.Resume();
                 }
                 catch (Exception ex) { Ui.Info(ex.Message); }
@@ -164,6 +170,20 @@ public sealed class SettingsView : ScrollViewer, IPage
             Ui.Btn("Export a backup…", Export),
             Ui.Btn("Open the data folder", () => InstallInfo.OpenUrl(AppPaths.DataRoot))));
         bk.Children.Add(Ui.Sub($"Saved automatically to {AppPaths.DataFile} · a daily copy is kept for 7 days."));
+        var setAside = DataStore.SetAsideFiles();
+        if (setAside.Count > 0)
+        {
+            bk.Children.Add(Ui.Text("Set-aside data", 14, FontWeights.SemiBold));
+            bk.Children.Add(Ui.Sub("Copies made when a different Google ID took over this PC. They stay until you delete them."));
+            foreach (var file in setAside.Take(20))
+            {
+                var path = file;
+                bk.Children.Add(Ui.Columns("*,Auto",
+                    Ui.Text($"{Path.GetFileNameWithoutExtension(path)}  ·  {File.GetLastWriteTime(path):dd-MMM-yyyy HH:mm}", 13.5),
+                    Ui.Row(Ui.Btn("Restore", () => RestoreSetAside(path)),
+                           Ui.Btn("Delete", () => DeleteSetAside(path), style: "Danger"))));
+            }
+        }
         _root.Children.Add(Card(bk));
 
         // ── Bin ──
@@ -528,6 +548,44 @@ public sealed class SettingsView : ScrollViewer, IPage
         {
             Log.Error("Import failed", ex);
             Ui.Info("Import failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>Brings a set-aside copy back by merging it into the data on this PC (newer record wins), with Undo.</summary>
+    private void RestoreSetAside(string path)
+    {
+        try
+        {
+            var s = AppState.Current.Settings;
+            var where = string.IsNullOrEmpty(s.CloudLinkedUid) ? "the data on this PC"
+                : $"the data on this PC, which syncs to {(string.IsNullOrWhiteSpace(s.CloudLinkedEmail) ? "the linked Google ID" : s.CloudLinkedEmail)}";
+            if (!Ui.Confirm($"Restore {Path.GetFileName(path)}?\n\nIts records are added to {where}. The set-aside file is kept.")) return;
+            var blob = DataStore.Parse(File.ReadAllText(path));
+            if (blob == null) { Ui.Info("That set-aside file could not be read. It was left untouched."); return; }
+            var snap = AppState.Current.TakeSnapshot();
+            var r = AppState.Current.Import(blob);
+            App.Current.Main.Snack($"Restored {r.Items} item(s), {r.Calls} call-back(s) and {r.Lists} list(s)", () => AppState.Current.Restore(snap));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Restoring set-aside data failed", ex);
+            Ui.Info("Restore failed: " + ex.Message);
+        }
+    }
+
+    private void DeleteSetAside(string path)
+    {
+        try
+        {
+            if (!Remindly.Core.Sync.LoginCheck.IsSetAsideFile(path)) return;
+            if (!Ui.Confirm($"Delete {Path.GetFileName(path)} for good?\n\nThis set-aside copy cannot be recovered afterwards.")) return;
+            File.Delete(path);
+            Refresh();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Deleting set-aside data failed", ex);
+            Ui.Info("Delete failed: " + ex.Message);
         }
     }
 
