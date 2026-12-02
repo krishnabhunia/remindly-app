@@ -253,7 +253,7 @@ public static class ProfileHub
                 catch (Exception ex) { Log.Error($"Profiles: the saved sign-in of removed profile {p.Id} could not be deleted", ex); }
             }
             ApplyRunEntry(r.List);
-            InstallInfo.DeleteProfileShortcut(p.Name);
+            InstallInfo.DeleteProfileShortcut(p);
             return null;
         }
         catch (Exception ex)
