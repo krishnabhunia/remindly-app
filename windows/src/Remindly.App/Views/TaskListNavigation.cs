@@ -20,7 +20,7 @@ public sealed partial class ItemsView
     private readonly ComboBox _sort = new() { Width = 110 };
     private readonly Border _composer = new();
     private readonly Dictionary<long, Button> _listButtons = new();
-    private Button _primaryButton = null!, _editListButton = null!, _listMoreButton = null!, _addButton = null!;
+    private Button _primaryButton = null!, _editListButton = null!, _listMoreButton = null!, _addButton = null!, _shareButton = null!;
     private RadioButton _listsTab = null!, _allTab = null!, _activeTab = null!, _doneTab = null!;
     private bool _ready, _restoring;
     private long _renderGeneration;
@@ -44,9 +44,27 @@ public sealed partial class ItemsView
         _editListButton = WorkspaceUi.Identify(Ui.Btn("Edit list…", () => { if (CurrentList is { } list) TaskListEditor.Edit(list); }), "edit-current-list", "Edit current list");
         // Inside a list: Edit list… plus a ⋯ menu with Edit, Pin / Unpin and Delete (approved design A6).
         _listMoreButton = WorkspaceUi.More("current-list-menu", "More options for this list",
-            () => CurrentList is { } list ? ListMenu(list) : new ContextMenu());
+            () => CurrentList is { } list ? ListMenu(list, list.Id) : new ContextMenu());
         _listMoreButton.Margin = new Thickness(4, 0, 8, 0);
-        var actions = Ui.Row(_editListButton, _listMoreButton, _primaryButton);
+        // Share ▾ (2.25, design remindly-2.22.0.D1): one-click Copy lines, Choose items… and Share….
+        _shareButton = WorkspaceUi.Identify(Ui.Btn("📤 Share ▾", () => { }, "Share or copy this list (Ctrl+Shift+C copies the full list)"),
+            "share-current-list", "Share or copy this list");
+        _shareButton.Click += (_, _) =>
+        {
+            try
+            {
+                var menu = ShareMenu();
+                menu.PlacementTarget = _shareButton;
+                menu.Placement = PlacementMode.Bottom;
+                menu.IsOpen = true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Share: the Share menu could not be opened", ex);
+                App.Current.Main.Snack("The Share menu could not be opened. Nothing was changed.");
+            }
+        };
+        var actions = Ui.Row(_shareButton, _editListButton, _listMoreButton, _primaryButton);
         SetDock(actions, Dock.Right);
         var heading = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 14) };
         heading.Children.Add(actions);
@@ -172,6 +190,7 @@ public sealed partial class ItemsView
             System.Windows.Automation.AutomationProperties.SetName(_primaryButton, _primaryButton.Content.ToString());
             _editListButton.Visibility = tasks && location.IsInsideList && CurrentList != null ? Visibility.Visible : Visibility.Collapsed;
             _listMoreButton.Visibility = _editListButton.Visibility;
+            _shareButton.Visibility = location.ShowTaskControls ? Visibility.Visible : Visibility.Collapsed;
             _sort.Visibility = tasks && location.IsOverview ? Visibility.Visible : Visibility.Collapsed;
             _composer.Visibility = location.ShowTaskControls ? Visibility.Visible : Visibility.Collapsed;
             _search.Hint = tasks ? TaskWorkspaceRules.SearchHint(location, TaskScopeTitle("Tasks")) : "Search learning items";
@@ -243,6 +262,8 @@ public sealed partial class ItemsView
     {
         focused ??= Keyboard.FocusedElement;
         if (modifiers == ModifierKeys.Control && key == Key.F) { _search.Focus(); _search.SelectAll(); return true; }
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.C && CurrentLocation.ShowTaskControls)
+        { TaskShareActions.QuickCopy(ShareSource, TaskShareScope.All); return true; }
         if (_tab != Tab.TASKS) return false;
         if (modifiers == ModifierKeys.Control && key == Key.N) { CreateInScope(); return true; }
         if (modifiers == ModifierKeys.Alt && key == Key.Left && !CurrentLocation.IsOverview) { BackInTasks(); return true; }
@@ -251,6 +272,39 @@ public sealed partial class ItemsView
             focused is not (TextBoxBase or ComboBox or ComboBoxItem or PasswordBox))
         { BackInTasks(); return true; }
         return false;
+    }
+
+    /// <summary>What Share ▾ works on: every task of the open page (both Active and Done), whatever the search box says.</summary>
+    internal TaskShareSource ShareSource()
+    {
+        var state = AppState.Current;
+        long now = state.Now;
+        var view = HasCommandFilter ? CurrentLocation.QuickView : AllView;
+        var scoped = ScopeToTaskList(state.LiveItems(_tab)).Where(i => i.Done || Matches(view, i, now));
+        var name = TaskScopeTitle(view == AllView ? TabNames.Title(_tab) : QuickViews.First(v => v.Code == view).Label);
+        return TaskShareSource.From(name, scoped, _tab, _tab == Tab.TASKS && CurrentLocation.IsInsideList);
+    }
+
+    /// <summary>The Share ▾ menu. Lines with nothing to copy are greyed.</summary>
+    internal ContextMenu ShareMenu()
+    {
+        var source = ShareSource();
+        var menu = new ContextMenu();
+        void Add(string id, string title, string? right, bool enabled, Action action)
+        {
+            var entry = WorkspaceUi.Identify(new MenuItem { Header = title, InputGestureText = right ?? "", IsEnabled = enabled }, id, title);
+            entry.Click += (_, e) => { e.Handled = true; action(); };
+            menu.Items.Add(entry);
+        }
+        int total = source.Items.Count, active = source.Count(done: false), done = source.Count(done: true);
+        Add("share-copy-all", "Copy full list", "Ctrl+Shift+C", total > 0, () => TaskShareActions.QuickCopy(source, TaskShareScope.All));
+        Add("share-copy-active", "Copy Active only", active.ToString(), active > 0, () => TaskShareActions.QuickCopy(source, TaskShareScope.Active));
+        Add("share-copy-done", "Copy Done only", done.ToString(), done > 0, () => TaskShareActions.QuickCopy(source, TaskShareScope.Done));
+        Add("share-copy-names", "Copy item names only", null, total > 0, () => TaskShareActions.QuickCopy(source, TaskShareScope.All, namesOnly: true));
+        menu.Items.Add(new Separator());
+        Add("share-choose", "Choose items…", null, total > 0, () => TaskShareWindow.OpenFor(source, TaskShareScope.Custom));
+        Add("share-open", "Share…", "WhatsApp, e-mail", total > 0, () => TaskShareWindow.OpenFor(source, TaskShareScope.All));
+        return menu;
     }
 
     private IEnumerable<Item> ScopeToTaskList(IEnumerable<Item> items) => _tab == Tab.TASKS && CurrentLocation.IsInsideList
@@ -315,7 +369,8 @@ public sealed partial class ItemsView
             open.Padding = new Thickness(12, 9, 12, 9);
             open.MinHeight = 64;
             _listButtons[id] = open;
-            var more = record == null ? (UIElement)new Border { Width = 34 } : WorkspaceUi.More($"task-list-menu-{id}", "More options for " + name, () => ListMenu(record));
+            // Unsorted has no list record, so its menu holds the two share lines only.
+            var more = WorkspaceUi.More($"task-list-menu-{id}", "More options for " + name, () => ListMenu(record, id));
             var card = Ui.Card(Ui.Columns("*,Auto", open, more));
             card.Padding = new Thickness(0); card.Margin = new Thickness(0, 0, 0, 7);
             card.SizeChanged += (_, _) => progress.Visibility = card.ActualWidth < 620 ? Visibility.Collapsed : Visibility.Visible;
@@ -355,10 +410,21 @@ public sealed partial class ItemsView
         return true;
     }
 
-    private static ContextMenu ListMenu(TaskList record)
+    internal static ContextMenu ListMenu(TaskList? record, long id)
     {
         var menu = new ContextMenu();
-        void Add(string title, Action action) { var item = new MenuItem { Header = title }; item.Click += (_, e) => { e.Handled = true; action(); }; menu.Items.Add(item); }
+        void Add(string title, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = title, IsEnabled = enabled };
+            item.Click += (_, e) => { e.Handled = true; action(); };
+            menu.Items.Add(item);
+        }
+        // Share without opening the list (2.25). The list is read again when the line is chosen.
+        bool any = TaskShareSource.ForList(id).Items.Count > 0;
+        Add("Share…", () => TaskShareWindow.OpenFor(() => TaskShareSource.ForList(id), TaskShareScope.All), any);
+        Add("Copy full list", () => TaskShareActions.QuickCopy(() => TaskShareSource.ForList(id), TaskShareScope.All), any);
+        if (record == null) return menu;
+        menu.Items.Add(new Separator());
         Add("Edit list…", () => TaskListEditor.Edit(record));
         Add(record.Pinned ? "Unpin list" : "Pin list", () => TaskListEditor.TogglePin(record));
         menu.Items.Add(new Separator());
