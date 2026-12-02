@@ -593,6 +593,47 @@ class V224AccountSwitchTest {
         assertEquals(12_000L, prefs.getLong("lastSeen", 0L))
     }
 
+    // ---------------------------------------------------------------- the phone's own preferences
+
+    /**
+     * Review round 7 (PR #37): the design says update settings stay per phone, but they sit in the settings file,
+     * and that file follows the account. Changing one on Work and switching back restored Personal's older value:
+     * automatic checks back on, the Wi-Fi-only limit gone.
+     */
+    @Test fun howThePhoneUpdatesItself_staysAsSet_whenTheAccountChanges() {
+        addSecond()
+        val personalStamp = gson.fromJson(File(context.filesDir, "settings.json").readText(), AppSettings::class.java).settingsUpdatedAt
+        // On Work the user turns automatic checks off, takes beta updates, and allows mobile data.
+        SettingsStore.update { it.copy(updateAutoCheck = false, updateBeta = true, updateWifiOnly = false) }
+
+        Accounts.switchTo(context, "uid-first")
+
+        val s = SettingsStore.s.value
+        assertFalse("automatic checks stay off", s.updateAutoCheck)
+        assertTrue("beta updates stay on", s.updateBeta)
+        assertFalse("mobile data stays allowed", s.updateWifiOnly)
+        assertEquals("and this is not a change of Personal's settings: their stamp is as it was", personalStamp, s.settingsUpdatedAt)
+
+        SettingsStore.update { it.copy(updateAutoCheck = true) }           // and back the other way
+        Accounts.switchTo(context, "uid-second")
+        assertTrue(SettingsStore.s.value.updateAutoCheck)
+        assertTrue(SettingsStore.s.value.updateBeta)
+    }
+
+    @Test fun howThePhoneUpdatesItself_isNotTakenFromAnotherDevicesSettings() {
+        SettingsStore.update { it.copy(updateAutoCheck = false, updateBeta = true, updateWifiOnly = false, theme = "LIGHT") }
+        // The account's settings document as another device wrote it later: its own update preferences, a dark theme.
+        val remote = SettingsStore.s.value.copy(updateAutoCheck = true, updateBeta = false, updateWifiOnly = true, theme = "DARK",
+            settingsUpdatedAt = SettingsStore.s.value.settingsUpdatedAt + 60_000L)
+        val apply = SyncRepo::class.java.getDeclaredMethod("applySettings", Context::class.java, AppSettings::class.java)
+        apply.isAccessible = true
+        apply.invoke(SyncRepo, context, remote)
+
+        val s = SettingsStore.s.value
+        assertEquals("negative control: the newer document was applied", "DARK", s.theme)
+        assertFalse(s.updateAutoCheck); assertTrue(s.updateBeta); assertFalse(s.updateWifiOnly)
+    }
+
     // ---------------------------------------------------------------- two IDs never mix
 
     @Test fun aNewId_isCheckedAndLinkedToItsOwnFolder_neverToPersonalsData() {

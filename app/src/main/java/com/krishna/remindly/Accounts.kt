@@ -286,6 +286,15 @@ fun withAccountRenamed(file: AccountsFile, uid: String, name: String?): Pair<Acc
 }
 
 /**
+ * The preferences in the settings that belong to the PHONE, not to an account: how this phone updates itself.
+ * (Design D4: "Personal PIN, permissions and update settings stay per phone, not per account"; the PIN and the
+ * permissions were never in the settings file.) They are carried over every switch and are not taken from another
+ * device's settings document.
+ */
+fun withPhonePreferencesOf(s: AppSettings, phone: AppSettings): AppSettings =
+    s.copy(updateAutoCheck = phone.updateAutoCheck, updateBeta = phone.updateBeta, updateWifiOnly = phone.updateWifiOnly)
+
+/**
  * Reminders of an account that came due while it was paused: tasks, Learn and Buy items with a due time, and
  * call-backs, between [since] and [now], still open. Oldest first.
  */
@@ -914,8 +923,24 @@ object Accounts {
             }
             val target = activeAccount(next)
             LoginGate.restoreLink(context, target?.uid?.takeIf { target.linked }, target?.email)
+            // The phone's own preferences (how it updates itself) do not change with the account: they are written
+            // into the folder that is about to be loaded, without touching its "changed at" stamp, so this is
+            // neither sent as a change of that account's settings nor does it win a merge against them.
+            carryPhonePreferences(context, dir, SettingsStore.s.value)
             Stores.reloadAll()
             runCatching { UiStore.update { it.copy(openListId = null, buyNowShopId = null) } }
+    }
+
+    private fun carryPhonePreferences(context: Context, dir: File, phone: AppSettings) {
+        val file = File(dir, "settings.json")
+        if (!file.exists()) return                       // a folder with no settings yet loads defaults; nothing to carry into
+        runCatching {
+            val tree = com.google.gson.JsonParser.parseString(file.readText()).asJsonObject
+            tree.addProperty("updateAutoCheck", phone.updateAutoCheck)
+            tree.addProperty("updateBeta", phone.updateBeta)
+            tree.addProperty("updateWifiOnly", phone.updateWifiOnly)
+            file.writeText(gson.toJson(tree))
+        }.onFailure { Logger.e(context, "ACCOUNT", it, "the phone's update preferences could not be carried over the switch; the account's own values are used") }
     }
 
     // ---------------------------------------------------------------- back from a pause: the cloud first

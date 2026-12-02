@@ -220,6 +220,8 @@ AS23 ☐ Same as AS22 but switch back in aeroplane mode. EXPECT: the phone shows
 AS24 ☐ (needs the call-log permission) On "first": let a call from another phone ring out (missed), then within
       10 seconds switch to "second". EXPECT: no call reminder for that number on "second"; a call missed AFTER
       the switch appears on "second". Known limit: the first call makes no reminder on "first" either.
+AS25 ☐ ⚑ On "second": Settings → Updates, turn "Check automatically" off and "Include beta updates" on. Switch to
+      "first". EXPECT: both are as just set. Switch back: still the same.
 AS12 ☐ Edit a task on "second" on this phone; check Remindly for Windows signed in as "second" shows it, and
       Windows signed in as "first" does NOT.
 

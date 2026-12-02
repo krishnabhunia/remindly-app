@@ -488,7 +488,11 @@ object SyncRepo {
             tasksGroups = (local.tasksGroups + remote.tasksGroups).distinct(),
             shopGroups = (local.shopGroups + remote.shopGroups).distinct(),
             learnTopics = (local.learnTopics + remote.learnTopics).distinct()
-        ).let { m ->
+        ).let {
+            // Account switcher (design D4): how this phone updates itself belongs to the phone. It is not taken
+            // from another device's or another account's settings document.
+            withPhonePreferencesOf(it, local)
+        }.let { m ->
             // v2.22 (review fix): at the first exchange after a link the phone's untracked spend must not
             // vanish (after "Merge both" it holds the phone's own amounts). Months only the phone has are
             // kept; for a month both have, the account's amount stands (the phone's is in the pre-merge backup).

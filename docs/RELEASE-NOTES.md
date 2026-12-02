@@ -13,7 +13,8 @@
 - **Changed — Android:** signing in to a different Google ID no longer opens the "this phone's data belongs to…" question: the new ID gets its own folder and the previous ID stays saved.
 - **Changed — Android:** while more than one ID is saved, a colour strip runs along the top and notifications read "Remindly · <account name>". With one ID nothing looks different.
 - **Upgrade:** the data on the phone stays exactly where it is. It is recorded as belonging to the Google ID the phone was linked to (or to "This phone, no account"). Nothing is moved.
-- **Unchanged:** Personal PIN, permissions and update settings stay per phone, not per account. Windows and macOS are not changed.
+- **Unchanged:** Personal PIN and permissions stay per phone, not per account. Windows and macOS are not changed.
+- **Changed — update settings belong to the phone:** "Check automatically", "Include beta updates" and "Wi-Fi only" stay as you set them on this phone when you switch accounts, and are no longer taken over from another device through sync (before, a second phone on the same Google ID could change them).
 - **Limitation:** switching back is silent only if Google allows it; if Google refuses, its account chooser opens (one extra tap). Calendar events Remindly wrote for a paused ID stay in the calendar. Daily backups cover the active ID only.
 - **Alternative without the switcher:** a second, fully separate Remindly in Samsung Secure Folder still works; then both IDs ring at the same time.
 - **Verification:** the rules and the switch are covered by 61 automated tests with negative controls (after switching to Work no alarm of Personal is scheduled; after switching back every alarm is scheduled again; a failed step changes nothing). Real sign-ins with two Google IDs, the silent switch back, notifications and a restart of the phone are device checks (DEVICE-CHECKLIST section AS).

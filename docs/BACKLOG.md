@@ -366,6 +366,14 @@ REVIEW ROUND 6 (sixth review of PR #37, 2-Dec-2026). One finding, checked agains
 
 Negative controls: catch-up before the read (as reviewed), the first test fails; catch-up only ever after a successful read, the other two fail.
 
+REVIEW ROUND 7 (seventh review of PR #37, 2-Dec-2026). One finding, checked against the code and the approved design, real, fixed:
+
+| SrNo. | Finding | Root cause | Fix | Test |
+|---|---|---|---|---|
+| 18 | P2. Design D4 and the release notes say update settings stay per phone. They sit in settings.json, which follows the account folder, so changing one on Work and switching back restored Personal's older value: automatic checks back on, the Wi-Fi-only limit gone | The design sentence was written without checking where those three fields are stored; they were also taken over from other devices through settings sync | The three fields (`updateAutoCheck`, `updateBeta`, `updateWifiOnly`) are the phone's: the switch writes the phone's current values into the folder it is about to load, without touching that folder's "changed at" stamp; and the settings merge keeps the phone's values when another device's document is applied. ⚑ Behaviour change beyond the switcher: an Android phone no longer takes update preferences from another device on the same Google ID (release notes corrected; open question for Krishna) | `howThePhoneUpdatesItself_staysAsSet_whenTheAccountChanges`, `howThePhoneUpdatesItself_isNotTakenFromAnotherDevicesSettings` |
+
+Negative control: with both parts removed both tests fail. Every other preference (appearance, gestures, alert style) remains per account after its first seeding from the phone, as built and as drawn in D4 row 8.
+
 CLASS SWEEP after round 4 ("work that was started for one account and finishes after a switch"), every place found: (1) call-log scan thread and contact look-ups, bound and guarded (round 2, finding 7); (2) receiver's delayed scans and any later scan, bound at receipt and fenced by the anchor (finding 11); (3) cloud read after a pause, per account and switch (finding 10); (4) login check and its reads, ended at the account boundary (round 1); (5) tick countdowns, cancelled (as built) and tick/undo animations, cancelled (finding 12); (6) start-up session recovery, checked (finding 14); (7) sync listeners and sharing, stopped at PAUSE before the swap. Looked at and left as they are because they write nothing that belongs to an account: update check and download, address look-up in the map picker, calendar list in Settings.
 
 KNOWN LIMITS (not fixed here)
