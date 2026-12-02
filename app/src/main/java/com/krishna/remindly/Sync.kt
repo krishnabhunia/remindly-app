@@ -1,9 +1,7 @@
 package com.krishna.remindly
 
 import android.content.Context
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
@@ -53,26 +51,9 @@ object SyncAuth {
             ?: runCatching { auth()?.currentUser?.email }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: runCatching { GoogleSync.email(context) }.getOrNull()?.takeIf { it.isNotBlank() }
 
-    /** Exchange the Google sign-in ID token for a Firebase Auth session so devices share a root. */
-    fun linkFromGoogle(context: Context, onDone: (Boolean) -> Unit = {}) {
-        val idToken = runCatching { GoogleSignIn.getLastSignedInAccount(context)?.idToken }.getOrNull()
-        if (idToken.isNullOrBlank()) { onDone(false); return }
-        val a = auth() ?: run { onDone(false); return }
-        val cred = GoogleAuthProvider.getCredential(idToken, null)
-        runCatching {
-            a.signInWithCredential(cred)
-                .addOnSuccessListener {
-                    uid.value = it.user?.uid
-                    onDone(uid.value != null)
-                    runCatching { SyncRepo.startIfEnabled(context.applicationContext) }
-                    runCatching { ShareStore.startIfSignedIn(context.applicationContext) }   // v1.87 (N17)
-                }
-                .addOnFailureListener {
-                    Logger.e(context, "SYNC", it, "firebase link failed")
-                    onDone(false)
-                }
-        }.onFailure { Logger.e(context, "SYNC", it, "firebase link threw"); onDone(false) }
-    }
+    // The exchange of Google's ID token for a Firebase session at start-up lives in Accounts.ensureSession
+    // (exchangeGooglesSession): there its answer is checked against the account it was asked for. The unchecked
+    // `linkFromGoogle` that stood here was removed so that no unguarded sign-in path is left to call.
 
     fun signOut(context: Context) {
         runCatching { auth()?.signOut() }

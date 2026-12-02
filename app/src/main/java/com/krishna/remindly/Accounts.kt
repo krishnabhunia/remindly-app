@@ -462,6 +462,14 @@ object Accounts {
     @Volatile internal var firebaseSignOut: (Context) -> Unit = { ctx -> runCatching { FirebaseAuth.getInstance().signOut() }.onFailure { Logger.e(ctx, "ACCOUNT", it, "Firebase sign-out failed") } }
     /** Asks Google for a token of a saved ID without showing anything; null = Google wants the chooser. */
     @Volatile internal var silentToken: (Context, String, (String?) -> Unit) -> Unit = ::realSilentToken
+    /** Google's own "last signed-in account" on this phone: its address and the ID token it holds (may be stale or absent). */
+    @Volatile internal var googleLastEmail: (Context) -> String? = { GoogleSync.email(it) }
+    @Volatile internal var googleLastToken: (Context) -> String? = { GoogleSignIn.getLastSignedInAccount(it)?.idToken }
+    /**
+     * Counts every change of session the user asks for (a switch, a renewal, a sign-out). An exchange that start-up
+     * began on its own is stale once one of these has been asked for after it, even when no folder was swapped.
+     */
+    @Volatile private var sessionAsks = 0
     @Volatile internal var googleSignOut: (Context) -> Unit = { ctx -> GoogleSync.signOut(ctx) }
 
     private fun realFirebaseSignIn(context: Context, idToken: String, done: (String?, String?) -> Unit) {
@@ -565,6 +573,7 @@ object Accounts {
     private fun refreshSession(context: Context, idToken: String) {
         if (busy.value) return
         busy.value = true
+        sessionAsks++
         val startedIn = epoch
         val wanted = state.value.active
         firebaseSignIn(context, idToken) { uid, _ ->
@@ -573,7 +582,7 @@ object Accounts {
                 if (epoch != startedIn || state.value.active != wanted) {
                     Logger.e(context, "ACCOUNT", null, "a session renewal finished after the account changed; restoring the active account's session")
                     busy.value = false
-                    if (!sessionMatchesActive(context)) ensureSession(context)
+                    undoStaleSession(context)
                     return@firebaseSignIn
                 }
                 if (uid == null) { notice.value = "Could not sign in. Check the connection and try again."; return@firebaseSignIn }
@@ -613,6 +622,7 @@ object Accounts {
     private fun activate(context: Context, uid: String?, email: String, idToken: String, add: Boolean) {
         if (busy.value) return
         busy.value = true
+        sessionAsks++
         val started = state.value
         pause(context)
         firebaseSignIn(context, idToken) { signedUid, signedEmail ->
@@ -708,6 +718,7 @@ object Accounts {
         val leaving = activeAccount(previous)
         if (busy.value) return false
         busy.value = true
+        sessionAsks++
         try {
             pause(app)
             if (leaving != null) {
@@ -994,35 +1005,35 @@ object Accounts {
         return firebaseUid == a.uid
     }
 
+    /**
+     * Start-up's own session work. Nothing here holds [busy] (Google and Firebase can take long, and a phone that
+     * is offline at start-up must still be able to sign out), so every answer is checked before it is used: it
+     * counts only while the account it was asked for is still the active one, no folder was swapped and the user
+     * has not asked for another session meanwhile ([sessionAsks]).
+     */
     fun ensureSession(context: Context) {
         val app = context.applicationContext
         val a = active()
-        if (a == null) { SyncAuth.linkFromGoogle(app); return }           // "no account": as before the switcher
+        val startedIn = epoch
+        val asks = sessionAsks
+        val wanted = a?.uid.orEmpty()
+        fun stillWanted() = epoch == startedIn && sessionAsks == asks && state.value.active == wanted
+        if (a == null) { exchangeGooglesSession(app, mustBe = null, ::stillWanted); return }     // "no account": as before the switcher
         val firebaseUid = SyncAuth.current()
-        val google = runCatching { GoogleSync.email(app) }.getOrNull()
+        val google = runCatching { googleLastEmail(app) }.getOrNull()
         when {
             firebaseUid != null && firebaseUid != a.uid -> {
                 Logger.e(app, "ACCOUNT", null, "Firebase is signed in as another ID than the active account ${shortEmail(a.email)}; asking Google for the active one")
                 runCatching { SyncRepo.stop() }
-                // Google can take seconds to answer, and the user can switch accounts meanwhile. An answer that
-                // arrives after a switch is for an account that is no longer the active one: it must neither sign
-                // that account in over the new one nor sign the new one out.
-                val startedIn = epoch
-                fun stillWanted() = epoch == startedIn && state.value.active == a.uid
                 silentToken(app, a.email) { token ->
                     if (!stillWanted()) {
-                        Logger.e(app, "ACCOUNT", null, "the session asked for at start-up arrived after a switch; left unused")
+                        // Nothing was signed in or out by this answer, so nothing has to be put back.
+                        Logger.e(app, "ACCOUNT", null, "the session asked for at start-up arrived after the account or session changed; left unused")
                         return@silentToken
                     }
                     if (token == null) { firebaseSignOut(app); SyncAuth.uid.value = null }
                     else firebaseSignIn(app, token) { uid, _ ->
-                        if (!stillWanted()) {
-                            // The sign-in was already on its way when the account changed, so Firebase may now hold
-                            // the earlier account's session: put the active account's session back.
-                            Logger.e(app, "ACCOUNT", null, "a start-up sign-in finished after a switch; restoring the active account's session")
-                            if (!busy.value && !sessionMatchesActive(app)) ensureSession(app)
-                            return@firebaseSignIn
-                        }
+                        if (!stillWanted()) { undoStaleSession(app); return@firebaseSignIn }
                         if (uid == a.uid) {
                             SyncAuth.uid.value = uid
                             runCatching { SyncRepo.startIfEnabled(app) }
@@ -1032,9 +1043,44 @@ object Accounts {
                     }
                 }
             }
-            google != null && google.equals(a.email, ignoreCase = true) -> SyncAuth.linkFromGoogle(app)
+            google != null && google.equals(a.email, ignoreCase = true) -> exchangeGooglesSession(app, mustBe = a.uid, ::stillWanted)
             else -> Unit    // signed out, or Google's last account is another ID: the saved Firebase session (if any) is used as it is
         }
+    }
+
+    /**
+     * Start-up: the ID token Google still holds for its "last account" is exchanged for a Firebase session
+     * ([mustBe] = the only ID that may come out of it; null on a phone with no account, where the login check
+     * decides). Was SyncAuth.linkFromGoogle, which used its answer whatever had happened meanwhile.
+     */
+    private fun exchangeGooglesSession(app: Context, mustBe: String?, stillWanted: () -> Boolean) {
+        val token = runCatching { googleLastToken(app) }.getOrNull()
+        if (token.isNullOrBlank()) return
+        firebaseSignIn(app, token) { uid, _ ->
+            if (!stillWanted()) { undoStaleSession(app); return@firebaseSignIn }
+            when {
+                uid == null -> Unit                                    // logged where it failed; nothing changes
+                mustBe != null && uid != mustBe -> { firebaseSignOut(app); SyncAuth.uid.value = null }
+                else -> {
+                    SyncAuth.uid.value = uid
+                    runCatching { SyncRepo.startIfEnabled(app) }
+                    runCatching { ShareStore.startIfSignedIn(app) }
+                }
+            }
+        }
+    }
+
+    /**
+     * A sign-in that start-up began has finished after the account or the session was changed, so Firebase may now
+     * hold a session nobody asked for any more. With no active account (the user signed out) it is signed out
+     * again; with an active account whose session it is not, that account's own session is asked for.
+     */
+    private fun undoStaleSession(app: Context) {
+        Logger.e(app, "ACCOUNT", null, "a sign-in finished after the account or session changed; its session is not used")
+        if (active() == null) {
+            runCatching { firebaseSignOut(app) }
+            SyncAuth.uid.value = null
+        } else if (!sessionMatchesActive(app)) ensureSession(app)
     }
 
     internal fun resetForTest(context: Context) {
@@ -1043,6 +1089,8 @@ object Accounts {
         cloudReadFor = null; threadEpoch.remove()
         firebaseSignIn = ::realFirebaseSignIn
         silentToken = ::realSilentToken
+        googleLastEmail = { GoogleSync.email(it) }; googleLastToken = { GoogleSignIn.getLastSignedInAccount(it)?.idToken }
+        sessionAsks = 0
         firebaseSignOut = { }
         googleSignOut = { }
     }

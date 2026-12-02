@@ -406,6 +406,65 @@ class V224AccountSwitchTest {
         assertEquals("uid-second", SyncAuth.current())
     }
 
+    /** Start-up as the security review describes it: Firebase holds no session, Google still remembers Personal. */
+    private fun startUpWithGooglesOwnSession(): () -> Unit {
+        SyncAuth.testUid = null; SyncAuth.testEmail = null; SyncAuth.uid.value = null
+        Accounts.googleLastEmail = { "first.id@gmail.com" }
+        Accounts.googleLastToken = { token("first.id@gmail.com") }
+        var late: (() -> Unit)? = null
+        val working = Accounts.firebaseSignIn
+        Accounts.firebaseSignIn = { c, t, done -> if (late == null) late = { working(c, t, done) } else working(c, t, done) }
+        Accounts.ensureSession(context)                                // the exchange for Personal is on its way…
+        assertNotNull("negative control: start-up did start the exchange", late)
+        return late!!
+    }
+
+    /**
+     * Security review (PR #37): when Google still remembers the active ID, start-up exchanged its token and used
+     * the answer whatever had happened meanwhile. A sign-out before the answer was undone by it.
+     */
+    @Test fun aStartUpExchangeThatFinishesAfterASignOut_doesNotSignBackIn() {
+        val late = startUpWithGooglesOwnSession()
+        assertTrue(Accounts.signOutActive(context))                    // …and the user signs out before Firebase has answered
+        late()
+        assertNull("signed out stays signed out", SyncAuth.current())
+        assertNull(SyncAuth.uid.value)
+        assertEquals("", Accounts.state.value.active)
+    }
+
+    @Test fun aStartUpExchangeThatFinishesAfterASwitch_putsTheActiveAccountsSessionBack() {
+        addSecond()
+        Accounts.switchTo(context, "uid-first")
+        val late = startUpWithGooglesOwnSession()
+        Accounts.switchTo(context, "uid-second")                       // …and the user switches to Work
+        assertEquals("uid-second", SyncAuth.current())
+        late()                                                         // Firebase now finishes signing Personal in
+        assertEquals("Work's session is put back", "uid-second", SyncAuth.current())
+        assertEquals("uid-second", SyncAuth.uid.value)
+    }
+
+    @Test fun aStartUpExchange_withNothingInBetween_signsTheActiveAccountIn() {
+        // Negative control for the two tests above.
+        val late = startUpWithGooglesOwnSession()
+        late()
+        assertEquals("uid-first", SyncAuth.current())
+        assertEquals("uid-first", SyncAuth.uid.value)
+    }
+
+    @Test fun onAPhoneWithNoAccount_aStartUpExchangeOvertakenByASignIn_doesNotReplaceIt() {
+        assertTrue(Accounts.signOutActive(context))                    // the phone shows "This phone · No account"
+        Accounts.googleLastToken = { token("first.id@gmail.com") }     // Google still holds a token for the ID that was signed out of
+        var late: (() -> Unit)? = null
+        val working = Accounts.firebaseSignIn
+        Accounts.firebaseSignIn = { c, t, done -> if (late == null) late = { working(c, t, done) } else working(c, t, done) }
+        Accounts.ensureSession(context)                                // start-up exchanges it…
+        assertNotNull(late)
+        addSecond()                                                    // …while the user signs in with another ID in Google's chooser
+        assertEquals("uid-second", SyncAuth.current())
+        late!!()                                                       // the start-up exchange finishes last
+        assertTrue("no session of the earlier ID is left standing", SyncAuth.current() != "uid-first")
+    }
+
     @Test fun aStartUpSession_withNoSwitchInBetween_isUsed() {
         // Negative control for the three tests above.
         startUpWithAnotherIdsSession()
