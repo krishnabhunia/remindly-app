@@ -355,6 +355,27 @@ object LoginGate {
             }.commit()
         }.onFailure { Logger.e(context, "LOGIN", it, "account link could not be saved; sync stays off") }
         if (!uid.isNullOrEmpty()) waiting.value = false
+        // Account switcher (design D4): the data on screen now belongs to this ID; remember it as a saved account.
+        if (!uid.isNullOrEmpty()) runCatching { Accounts.onLinked(context.applicationContext, uid, email) }
+            .onFailure { Logger.e(context, "ACCOUNT", it, "the linked Google ID could not be saved as an account") }
+    }
+
+    /**
+     * Account switcher (design D4): the active folder changed, so the link follows it — the data now on screen
+     * belongs to [uid] (null = to no Google ID yet). Unlike [link] this is not a login-check result: it records
+     * no account and leaves a pending wait for that ID's settings alone.
+     */
+    fun restoreLink(context: Context, uid: String?, email: String?) {
+        runCatching {
+            prefs(context).edit().apply {
+                if (uid.isNullOrEmpty()) { remove(K_UID); remove(K_EMAIL) } else { putString(K_UID, uid); putString(K_EMAIL, email ?: "") }
+                putBoolean(K_CHECKED, true)
+            }.commit()
+        }.onFailure { Logger.e(context, "ACCOUNT", it, "the account link could not follow the switch; sync stays off") }
+        withdrawQuestion()
+        pending.value = null
+        waiting.value = false
+        autoCheckedFor = null
     }
 
     private fun currentUid(): String? = SyncAuth.current()
@@ -369,6 +390,9 @@ object LoginGate {
         runCatching { prefs(context).edit().putString(K_AWAIT_SETTINGS, uid).commit() }
             .onFailure { Logger.e(context, "LOGIN", it, "the wait for the account's settings could not be saved") }
     }
+
+    /** Account switcher: after the cloud read on switching back, the account's own settings win the first exchange. */
+    fun expectAccountSettingsFirst(context: Context, uid: String) = awaitAccountSettings(context, uid)
 
     fun awaitingAccountSettings(context: Context, uid: String?): Boolean =
         !uid.isNullOrEmpty() && runCatching { prefs(context).getString(K_AWAIT_SETTINGS, null) }.getOrNull() == uid
@@ -473,7 +497,10 @@ object LoginGate {
                 val device = classifyDevice(deviceHasData(), linkedUid(app), uid)
                 val probed = if (needsCloudCheck(device)) probe(app, uid) else CloudProbe(CloudArea.UNKNOWN)
                 val cloud = probed.area
-                if (currentUid() != uid) return@launch          // the session changed while the check ran
+                // The session changed while the check ran (an account switch, a sign-out): this result belongs to
+                // nobody on screen. The ID that is signed in now may have been refused its own check because this
+                // one was still busy, so the gate is asked again once this one has ended.
+                if (currentUid() != uid) { recheck = currentUid() != null; return@launch }
                 val outcome = decideLogin(device, cloud)
                 val result = LoginCheckResult(
                     outcome, device, cloud, currentEmail(app), linkedEmail(app), countsText(snapshot()), probed.settingsDoc
@@ -487,8 +514,10 @@ object LoginGate {
             } catch (t: Throwable) {
                 Logger.e(app, "LOGIN", t, "login check failed; nothing was uploaded")
                 pending.value = LoginCheckResult(LoginOutcome.CHECK_FAILED, DeviceData.EMPTY, CloudArea.UNKNOWN, currentEmail(app), null, "")
-            } finally { busy.value = false }
-            if (recheck) recheckNow(app)
+            } finally {
+                busy.value = false
+                if (recheck) recheckNow(app)
+            }
         }
     }
 
@@ -644,7 +673,9 @@ object LoginGate {
     fun signOut(context: Context) {
         withdrawQuestion()
         pending.value = null
-        runCatching { SyncAuth.signOut(context); GoogleSync.signOut(context) }
+        // Account switcher (design D4): signing out leaves the account's folder; an ID that never got past this
+        // check holds nothing and is not kept.
+        runCatching { Accounts.signOutActive(context) }
             .onFailure { Logger.e(context, "LOGIN", it, "sign-out after a failed check failed") }
         waiting.value = false
         autoCheckedFor = null

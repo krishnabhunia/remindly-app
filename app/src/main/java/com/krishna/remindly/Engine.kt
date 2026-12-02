@@ -2,6 +2,7 @@ package com.krishna.remindly
 
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -135,6 +136,17 @@ object Engine {
     fun cancelPending(id: Long) {
         jobs.remove(id)?.cancel()
         pendingDone.value = pendingDone.value - id
+    }
+
+    /**
+     * Account switcher (design D4, review fix): called by the switch before the folders change. A tick or an undo
+     * that is still animating holds the record it started with and writes it when the animation ends; whatever is
+     * still waiting here belongs to the account that is being left, so it ends now and writes nothing.
+     */
+    fun accountBoundary() {
+        scope.coroutineContext[Job]?.cancelChildren()
+        jobs.clear()
+        pendingDone.value = emptyMap()
     }
 
     /** Finalize: mark done, stop its alarms, and arm the lapse-return cycle if set. */
@@ -326,6 +338,9 @@ object Fx {
         delay(380)
         reviving.value = reviving.value - id
     }
+
+    /** Account switcher: no card of the account that is being left keeps animating on the next one. */
+    fun reset() { celebrating.value = emptySet(); reviving.value = emptySet(); justRevived.value = emptySet() }
 
     fun markRevived(scope: CoroutineScope, id: Long) {
         scope.launch {

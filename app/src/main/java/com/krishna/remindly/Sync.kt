@@ -1,9 +1,7 @@
 package com.krishna.remindly
 
 import android.content.Context
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
@@ -53,26 +51,9 @@ object SyncAuth {
             ?: runCatching { auth()?.currentUser?.email }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: runCatching { GoogleSync.email(context) }.getOrNull()?.takeIf { it.isNotBlank() }
 
-    /** Exchange the Google sign-in ID token for a Firebase Auth session so devices share a root. */
-    fun linkFromGoogle(context: Context, onDone: (Boolean) -> Unit = {}) {
-        val idToken = runCatching { GoogleSignIn.getLastSignedInAccount(context)?.idToken }.getOrNull()
-        if (idToken.isNullOrBlank()) { onDone(false); return }
-        val a = auth() ?: run { onDone(false); return }
-        val cred = GoogleAuthProvider.getCredential(idToken, null)
-        runCatching {
-            a.signInWithCredential(cred)
-                .addOnSuccessListener {
-                    uid.value = it.user?.uid
-                    onDone(uid.value != null)
-                    runCatching { SyncRepo.startIfEnabled(context.applicationContext) }
-                    runCatching { ShareStore.startIfSignedIn(context.applicationContext) }   // v1.87 (N17)
-                }
-                .addOnFailureListener {
-                    Logger.e(context, "SYNC", it, "firebase link failed")
-                    onDone(false)
-                }
-        }.onFailure { Logger.e(context, "SYNC", it, "firebase link threw"); onDone(false) }
-    }
+    // The exchange of Google's ID token for a Firebase session at start-up lives in Accounts.ensureSession
+    // (exchangeGooglesSession): there its answer is checked against the account it was asked for. The unchecked
+    // `linkFromGoogle` that stood here was removed so that no unguarded sign-in path is left to call.
 
     fun signOut(context: Context) {
         runCatching { auth()?.signOut() }
@@ -88,6 +69,12 @@ object SyncRepo {
     @Volatile private var running = false
     /** v2.22: read by the login-check tests — true only while listeners are attached. */
     internal val isRunning: Boolean get() = running
+    /**
+     * Read by tests (a unit test has no Firestore, so listeners never attach there): how often a start got past
+     * every gate — the login-check link and the cloud read after a pause — to the point of attaching.
+     */
+    @Volatile internal var gatesPassed = 0
+        private set
     @Volatile private var observersStarted = false
 
     // Echo suppression: id -> updatedAt last written by us OR applied from remote, so the local
@@ -249,9 +236,19 @@ object SyncRepo {
                 .onFailure { Logger.e(context, "LOGIN", it, "the account check could not start; sync stays off") }
             return
         }
+        // Account switcher (design D4, review fix): an account that was paused reads what other devices changed
+        // meanwhile and merges it into the phone before the phone's records are offered again. Until then nothing
+        // is attached or uploaded; the read starts sync itself when it is done.
+        if (runCatching { Accounts.mustReadCloudFirst(uid) }.getOrDefault(false)) {
+            stop()
+            runCatching { Accounts.readCloudThenStart(context, uid) }
+                .onFailure { Logger.e(context, "ACCOUNT", it, "the cloud read after the switch back could not start; sync stays off") }
+            return
+        }
         // A different Google ID than the one the listeners belong to: detach before anything else.
         if (running && runningUid != uid) stop()
         if (running) return
+        gatesPassed++
         running = true
         runningUid = uid
         val newAccount = lastUid != null && lastUid != uid
@@ -297,7 +294,7 @@ object SyncRepo {
 
     /** Tests only: what a new app process starts with (nothing remembered in memory). */
     internal fun forgetProcessStateForTest() {
-        stop(); remoteWinsFirst = false; seenSettings = -1L; lastUid = null
+        stop(); remoteWinsFirst = false; seenSettings = -1L; lastUid = null; gatesPassed = 0
         seenItems.clear(); seenCalls.clear(); seenPlaces.clear(); seenShops.clear()
     }
 
@@ -491,7 +488,11 @@ object SyncRepo {
             tasksGroups = (local.tasksGroups + remote.tasksGroups).distinct(),
             shopGroups = (local.shopGroups + remote.shopGroups).distinct(),
             learnTopics = (local.learnTopics + remote.learnTopics).distinct()
-        ).let { m ->
+        ).let {
+            // Account switcher (design D4): how this phone updates itself belongs to the phone. It is not taken
+            // from another device's or another account's settings document.
+            withPhonePreferencesOf(it, local)
+        }.let { m ->
             // v2.22 (review fix): at the first exchange after a link the phone's untracked spend must not
             // vanish (after "Merge both" it holds the phone's own amounts). Months only the phone has are
             // kept; for a month both have, the account's amount stands (the phone's is in the pre-merge backup).

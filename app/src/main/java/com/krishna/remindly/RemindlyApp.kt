@@ -26,9 +26,13 @@ class RemindlyApp : Application() {
         // Firebase/Play-services hiccup must never block app startup.
         runCatching {
             LoginGate.applyUpgradeLink(this)       // v2.22: once — a phone that was already syncing keeps its account
-            SyncRepo.startIfEnabled(this)          // persisted Firebase session
-            ShareStore.startIfSignedIn(this)       // v1.87 (N17): sharing rides auth, not the sync toggle
-            SyncAuth.linkFromGoogle(this)          // refresh the Firebase link from Google, then start
+            // Account switcher (design D4): Firebase may only be signed in as the active account. When it is signed
+            // in as another ID, nothing starts until the active account's own session is back.
+            if (Accounts.sessionMatchesActive(this)) {
+                SyncRepo.startIfEnabled(this)      // persisted Firebase session
+                ShareStore.startIfSignedIn(this)   // v1.87 (N17): sharing rides auth, not the sync toggle
+            }
+            Accounts.ensureSession(this)           // refresh the Firebase link from Google for the active account, then start
         }
         // v1.8: per-tab Done auto-clear (Shop items with a live lapse-return or expiry survive).
         run {

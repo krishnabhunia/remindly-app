@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                     MainScaffold(openTab)
                 }
                 LoginCheckHost()   // v2.22: the login-check sheets (cases B, D, F, G), wherever the person is
+                AccountHost()      // account switcher (design D4): Switch account, the confirmation, Missed while away
             }
         }
     }
@@ -454,6 +455,8 @@ fun MainScaffold(initialTab: Int) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
                     Text("Remindly", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(start = 10.dp, bottom = 10.dp))
+                    // Account switcher (design D4): the ACCOUNT block sits above MODE and opens the Switch account sheet.
+                    AccountDrawerBlock(onOpen = { closeModeDrawer(); AccountUi.open() })
                     Text("MODE", style = MaterialTheme.typography.labelSmall, color = InkHint, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(start = 10.dp, bottom = 4.dp))
                     listOf("TASK" to "Task Mode", "SHOP" to "Shop Mode").forEach { (key, label) ->
@@ -589,6 +592,9 @@ fun MainScaffold(initialTab: Int) {
                 3 -> CallSection { openGear("CALLS") }
                 else -> SettingsScreen()
             }
+            // Account switcher (design D4): while more than one Google ID is saved, a strip in the active account's
+            // colour runs along the top of every screen.
+            Box(Modifier.align(Alignment.TopCenter)) { AccountStrip() }
             // v1.39 Phase B: checkout calculator before a Shop item completes.
             val shopComplete by ShopCompletePrompt.pending.collectAsState()
             shopComplete?.let { sc ->

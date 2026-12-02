@@ -15,6 +15,28 @@ object Stores {
     lateinit var appContext: Context
         private set
 
+    /**
+     * The folder every data file lives in: the active account's (design D4). For the data that was on the phone
+     * before the account switcher this is the app's files folder itself, so nothing moved.
+     */
+    val dataDir: File
+        get() = runCatching { Accounts.dataDir(appContext) }.getOrElse { appContext.filesDir }
+
+    /** Reads every store again from [dataDir] — at start-up and after the active account changes. */
+    fun reloadAll() {
+        SettingsStore.load()
+        ItemStore.load()
+        PlaceStore.load()
+        CallStore.load()
+        ShopStore.load()
+        CityStore.load()
+        ChainStore.load()
+        ProductStore.load()
+        // v2.11 (N48): groups → lists (idempotent; also heals duplicate names from two devices).
+        ShopListStore.reconcile(appContext)
+        TaskListStore.reconcile(appContext)
+    }
+
     fun init(context: Context) {
         // Always re-point: under Robolectric every test gets a fresh Application/dataDir,
         // and a stale context here silently sends all file I/O to the wrong sandbox.
@@ -31,17 +53,10 @@ object Stores {
             }
             Ids.initTag(tag)
         }.onFailure { Logger.e(appContext, "IDS", it, "device-tag init failed; ids stay untagged") }
-        SettingsStore.load()
-        ItemStore.load()
-        PlaceStore.load()
-        CallStore.load()
-        ShopStore.load()
-        CityStore.load()
-        ChainStore.load()
-        ProductStore.load()
-        // v2.11 (N48): groups → lists (idempotent; also heals duplicate names from two devices).
-        ShopListStore.reconcile(appContext)
-        TaskListStore.reconcile(appContext)
+        // Account switcher (design D4): which folder holds the active account's data. Read before any store loads.
+        runCatching { Accounts.init(appContext) }
+            .onFailure { Logger.e(appContext, "ACCOUNT", it, "the saved accounts could not be read; using this phone's own folder") }
+        reloadAll()
         // v1.90 one-time migration: seed Cities from the free-text Shop.area values. Pure
         // function (unit-tested), guarded, idempotent, and flagged off after the first run.
         runCatching {
@@ -82,7 +97,7 @@ object Dirty {
 
 object ItemStore {
     val items = MutableStateFlow<List<Item>>(emptyList())
-    private val file get() = File(Stores.appContext.filesDir, "items.json")
+    private val file get() = File(Stores.dataDir, "items.json")
 
     fun load() {
         items.value = runCatching {
@@ -135,7 +150,7 @@ object ItemStore {
 
 object PlaceStore {
     val places = MutableStateFlow<List<GeoPlace>>(emptyList())
-    private val file get() = File(Stores.appContext.filesDir, "places.json")
+    private val file get() = File(Stores.dataDir, "places.json")
 
     fun load() {
         places.value = runCatching {
@@ -185,7 +200,7 @@ object PlaceStore {
 
 object ShopStore {
     val shops = MutableStateFlow<List<Shop>>(emptyList())
-    private val file get() = File(Stores.appContext.filesDir, "shops.json")
+    private val file get() = File(Stores.dataDir, "shops.json")
 
     fun load() {
         shops.value = runCatching {
@@ -251,7 +266,7 @@ object ShopStore {
 
 object CityStore {
     val cities = MutableStateFlow<List<City>>(emptyList())
-    private val file get() = File(Stores.appContext.filesDir, "cities.json")
+    private val file get() = File(Stores.dataDir, "cities.json")
 
     fun load() {
         cities.value = runCatching {
@@ -286,7 +301,7 @@ object CityStore {
 
 object ChainStore {
     val chains = MutableStateFlow<List<Chain>>(emptyList())
-    private val file get() = File(Stores.appContext.filesDir, "chains.json")
+    private val file get() = File(Stores.dataDir, "chains.json")
 
     fun load() {
         chains.value = runCatching {
@@ -325,8 +340,8 @@ object ChainStore {
 object ProductStore {
     val products = MutableStateFlow<List<Product>>(emptyList())
     val links = MutableStateFlow<List<ProductLink>>(emptyList())
-    private val pFile get() = File(Stores.appContext.filesDir, "products.json")
-    private val lFile get() = File(Stores.appContext.filesDir, "productlinks.json")
+    private val pFile get() = File(Stores.dataDir, "products.json")
+    private val lFile get() = File(Stores.dataDir, "productlinks.json")
 
     fun load() {
         products.value = runCatching {
@@ -408,7 +423,7 @@ object ProductStore {
 
 object SettingsStore {
     val s = MutableStateFlow(AppSettings())
-    private val file get() = File(Stores.appContext.filesDir, "settings.json")
+    private val file get() = File(Stores.dataDir, "settings.json")
 
     fun load() {
         val parsed = runCatching {
@@ -1211,7 +1226,10 @@ object Backup {
         val s = SettingsStore.s.value
         val now = System.currentTimeMillis()
         if (now - s.lastDataBackupAt < 24L * 60 * 60 * 1000) return
-        val name = "remindly-data-" + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(now)) + ".json"
+        // Account switcher (design D4, review fix): each account keeps its own daily copies. The data in the app's
+        // files folder keeps the name it always had; an added account's name carries a tag from its folder.
+        val folder = runCatching { activeFolder(Accounts.state.value) }.getOrDefault("")
+        val name = dailyBackupName(folder, java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(now)))
         val ok = writePublicBackup(context, name, exportDataJson())
         if (ok) {
             SettingsStore.update { it.copy(lastDataBackupAt = now) }
@@ -1267,6 +1285,8 @@ object Backup {
     }
 
     private fun pruneOldBackups(context: Context) = runCatching {
+        // Keep-newest-7 counts the active account's own daily copies only; another account's are never touched.
+        val folder = runCatching { activeFolder(Accounts.state.value) }.getOrDefault("")
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             val resolver = context.contentResolver
             val names = mutableListOf<Pair<Long, String>>()
@@ -1279,7 +1299,7 @@ object Backup {
             )?.use { cur ->
                 while (cur.moveToNext()) names.add(cur.getLong(0) to cur.getString(1))
             }
-            names.sortedByDescending { it.second }.drop(7).forEach { (id, _) ->
+            names.filter { isDailyBackupOf(it.second, folder) }.sortedByDescending { it.second }.drop(7).forEach { (id, _) ->
                 resolver.delete(
                     android.content.ContentUris.withAppendedId(
                         android.provider.MediaStore.Files.getContentUri("external"), id
@@ -1288,7 +1308,7 @@ object Backup {
             }
         } else {
             val dir = java.io.File(context.getExternalFilesDir(null), "backups")
-            dir.listFiles { f -> f.name.startsWith("remindly-data-") }
+            dir.listFiles { f -> isDailyBackupOf(f.name, folder) }
                 ?.sortedByDescending { it.name }?.drop(7)?.forEach { it.delete() }
         }
     }.let { }

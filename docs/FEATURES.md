@@ -1,4 +1,4 @@
-What the Remindly Windows app can do today, and the version that first had it (shown in the app under ⓘ Info → What's implemented). Add or update a row in every PR that adds a feature; CI checks this table.
+What the Remindly Windows app can do today, and the version that first had it (shown in the app under ⓘ Info → What's implemented). Add or update a row in every PR that adds a feature; CI checks this table. Features of the Android app only (for example the account switcher, issue #36) are in `docs/RELEASE-NOTES.md`, not in this table.
 
 | SrNo. | Area | What it does | Since |
 |---|---|---|---|
