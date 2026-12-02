@@ -1,9 +1,9 @@
 {
-  "versionCode": 223009999,
-  "versionName": "2.23.0",
-  "apk": "Remindly_2.23.0.apk",
-  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.23.0/Remindly_2.23.0.apk",
-  "sha256": "0d663b05a71a8c1f9f6a394264421cba706e14eb3f081998cb5505e76719611d",
-  "sizeBytes": 16641785,
-  "notes": "New\n\u2022 Profiles. Open up to five Remindly windows on this PC, each signed in to a different Google ID. Every profile has its own data, its own sign-in, its own backups and its own icon in the notification area.\n\u2022 Profile chip beside the sync state (top right, in all four designs). It opens the profile menu: every profile on this PC, whether it is open, \uff0b Add profile\u2026 and Manage profiles\u2026.\n\u2022 Add profile asks for a name and a colour, then opens an empty window. Sign in there; the browser lets you choose the other Google ID. A new profile does not start with Windows unless you tick it.\n\u2026"
+  "versionCode": 224009999,
+  "versionName": "2.24.0",
+  "apk": "Remindly_2.24.0.apk",
+  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.24.0/Remindly_2.24.0.apk",
+  "sha256": "397e0068d15b709cfce2fb7d73fd358e1244f27d71a684f17e9f9e2775488b1c",
+  "sizeBytes": 16699205,
+  "notes": "Good to know\n\u2022 This version adds the account switcher to the Android app (up to five Google IDs on one phone, one active at a time).\n\u2022 Nothing changed in Remindly for Windows. Profiles (one window per Google ID) arrived in 2.23.0."
 }
