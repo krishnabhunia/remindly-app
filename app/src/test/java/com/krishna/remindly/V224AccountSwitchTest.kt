@@ -181,6 +181,61 @@ class V224AccountSwitchTest {
         assertEquals("and only now sync may start", startsBefore + 1, SyncRepo.gatesPassed)
     }
 
+    /** Personal's files as they lie on the phone while Work is active: one daily task, ticked two hours ago, due back today. */
+    private fun personalHasADoneDailyTaskDueBack(): Item {
+        val now = System.currentTimeMillis()
+        val daily = Item(id = 61, tab = Tab.TASKS, title = "Water the plants", repeatMode = "DAILY", dueAt = now - 3_600_000L,
+            done = true, doneAt = now - 7_200_000L, updatedAt = now - 7_200_000L)
+        File(context.filesDir, "items.json").writeText(gson.toJson(listOf(daily)))
+        return daily
+    }
+
+    /**
+     * Review round 6 (PR #37): the catch-up after a switch back (a repeat rolls forward, a task due back returns)
+     * ran before the cloud was read and stamped the phone's old copy "changed now", so a change another device
+     * had made to that record while the account was paused lost the merge.
+     */
+    @Test fun switchingBack_mergesTheCloudBeforeTheCatchUpTouchesARecord() {
+        addSecond()
+        val daily = personalHasADoneDailyTaskDueBack()
+        // Half an hour ago, on the PC, the task was renamed.
+        val renamed = daily.copy(title = "Water the plants and the balcony", updatedAt = System.currentTimeMillis() - 1_800_000L)
+        LoginGate.readAccount = { _, uid ->
+            if (uid == "uid-first") AccountRecords(items = listOf(RemoteDoc(gson.toJson(renamed), SyncRepo.SYNC_SCHEMA))) else AccountRecords()
+        }
+
+        Accounts.switchTo(context, "uid-first")
+
+        val onPhone = ItemStore.get(61)!!
+        assertEquals("the change from the other device was merged, not beaten by the catch-up", "Water the plants and the balcony", onPhone.title)
+        assertFalse("and the catch-up then ran on the merged record: the task is back in Active", onPhone.done)
+    }
+
+    @Test fun switchingBack_whileTheCloudCannotBeRead_stillCatchesUp_soRemindersGoOnWorking() {
+        addSecond()
+        personalHasADoneDailyTaskDueBack()
+        LoginGate.readAccount = { _, uid -> if (uid == "uid-first") null else AccountRecords() }
+        val startsBefore = SyncRepo.gatesPassed
+
+        Accounts.switchTo(context, "uid-first")
+
+        assertFalse("the task due back returned although the cloud could not be read", ItemStore.get(61)!!.done)
+        assertEquals("and still nothing is sent", startsBefore, SyncRepo.gatesPassed)
+    }
+
+    @Test fun switchingBack_toAnAccountThatDoesNotSync_catchesUpAtOnce() {
+        addSecond()
+        personalHasADoneDailyTaskDueBack()
+        File(context.filesDir, "settings.json").writeText(gson.toJson(SettingsStore.s.value.copy(cloudSync = false)))   // Personal: sync off
+        var reads = 0
+        LoginGate.readAccount = { _, uid -> if (uid == "uid-first") { reads++; AccountRecords() } else AccountRecords() }
+
+        Accounts.switchTo(context, "uid-first")
+
+        assertEquals("negative control: no cloud read is made for an account that does not sync", 0, reads)
+        assertFalse("so its catch-up does not wait for one", ItemStore.get(61)!!.done)
+    }
+
     @Test fun switchingBack_whileTheCloudCannotBeRead_sendsNothing() {
         addSecond()
         LoginGate.readAccount = { _, uid -> if (uid == "uid-first") null else AccountRecords() }

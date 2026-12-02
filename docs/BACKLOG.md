@@ -358,6 +358,14 @@ Negative controls for findings 14 and 16 together: start-up answers used whateve
 
 Every Firebase sign-in in the Android app, after finding 16 (searched for `signInWithCredential`, not for the seam): there is ONE, `Accounts.realFirebaseSignIn`, reached only through the `firebaseSignIn` seam from: `activate` (holds busy, checks the list as it is when Google answers), `restoreFirebase` (inside `activate`, busy held), `refreshSession` (holds busy, finding 15), `ensureSession` and `exchangeGooglesSession` (start-up; not held, because Google can take long and an offline phone must still be able to sign out, so every answer is checked, findings 14 and 16). `switchTo` and `restoreGoogleSession` only ask Google and sign nothing in at Firebase themselves.
 
+REVIEW ROUND 6 (sixth review of PR #37, 2-Dec-2026). One finding, checked against the code, real, fixed:
+
+| SrNo. | Finding | Root cause | Fix | Test |
+|---|---|---|---|---|
+| 17 | P1. After a switch back the catch-up (a repeat rolls forward, a task or call due back returns) ran before the cloud was read. It stamps the records it changes "changed now", so a change another device made to the same record while the account was paused lost the merge and was later overwritten | The cloud-read gate of round 2 held the uploads but not the phone's own automatic changes | For an account that must read the cloud first, the catch-up waits for the first read of that stay and runs on the merged records. ⚑ If that first read fails (no connection), the catch-up runs then, on the phone's own copy, so reminders go on working offline; nothing is uploaded until the read succeeds. With no read to wait for (sync off for that account, login check still open) it runs at once, as before | `switchingBack_mergesTheCloudBeforeTheCatchUpTouchesARecord`, `…whileTheCloudCannotBeRead_stillCatchesUp_soRemindersGoOnWorking`, `…toAnAccountThatDoesNotSync_catchesUpAtOnce` |
+
+Negative controls: catch-up before the read (as reviewed), the first test fails; catch-up only ever after a successful read, the other two fail.
+
 CLASS SWEEP after round 4 ("work that was started for one account and finishes after a switch"), every place found: (1) call-log scan thread and contact look-ups, bound and guarded (round 2, finding 7); (2) receiver's delayed scans and any later scan, bound at receipt and fenced by the anchor (finding 11); (3) cloud read after a pause, per account and switch (finding 10); (4) login check and its reads, ended at the account boundary (round 1); (5) tick countdowns, cancelled (as built) and tick/undo animations, cancelled (finding 12); (6) start-up session recovery, checked (finding 14); (7) sync listeners and sharing, stopped at PAUSE before the swap. Looked at and left as they are because they write nothing that belongs to an account: update check and download, address look-up in the map picker, calendar list in Settings.
 
 KNOWN LIMITS (not fixed here)
@@ -365,6 +373,7 @@ KNOWN LIMITS (not fixed here)
 2. Calendar events Remindly wrote into the phone's calendar for a paused ID stay there; the calendar app may still remind about them.
 3. Daily automatic backups and Backup & Restore cover the active ID only (each ID keeps its own daily copies). A plain app start still sends the phone's records without reading the account first (issue #23, older than this work); only the switch back from a pause reads first.
 4. Missed-call reminders go to the ID that is active when the call ends. A call that began before a switch and had not been read yet (the phone is switched within about 13 seconds of the call ending, or during the call) becomes a reminder for neither ID; it stays in the phone's own call log.
+7. Automatic changes and the cloud. After a switch back the catch-up waits for the cloud read (finding 17), except when that read fails at the first try: then it runs on the phone's own copy, and a change another device made to one of those few records (an overdue repeat, a task due back) while the account was paused can lose to it once the phone is online again. App start, midnight and restart of the phone run the same automatic changes without reading first, as they always have (issue #23).
 5. After a failed login check of a newly added ID, "Sign out" lands on "This phone · No account", not on the previous ID; switch back from ☰ → ACCOUNT.
 6. List sharing (shared lists) restarts for the active ID; shares of a paused ID are not shown until it is active again.
 

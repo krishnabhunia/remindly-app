@@ -674,9 +674,17 @@ object Accounts {
                     val titles = missedWhileAway(ItemStore.items.value, CallStore.calls.value, pausedAt, now)
                     if (titles.isNotEmpty()) missed.value = MissedSummary(target.name, titles)
                 }
-                catchUp(context)      // after the summary: rolling a repeat forward would hide that it was missed
+                // Catch-up comes after the summary: rolling a repeat forward would hide that it was missed. It changes
+                // records and stamps them "changed now"; for an account that must first read what other devices
+                // changed while it was paused, that stamp would beat those changes in the merge. So there the
+                // catch-up waits for the first cloud read of this stay (readCloudThenStart pays it).
+                val stay = signedUid to epoch
+                if (mustReadCloudFirst(signedUid)) catchUpOwed = stay else { catchUpOwed = null; catchUp(context) }
                 runCatching { SyncRepo.startIfEnabled(context) }.onFailure { Logger.e(context, "ACCOUNT", it, "sync did not start after the switch") }
                 runCatching { ShareStore.startIfSignedIn(context) }
+                // No read was started (cloud sync is off for this account, or its login check is still open):
+                // there is nothing to wait for.
+                if (catchUpOwed == stay && cloudReadFor != stay) payCatchUp(context, stay)
             } catch (t: Throwable) {
                 Logger.e(context, "ACCOUNT", t, "switch failed unexpectedly")
                 notice.value = "The switch did not finish. Open Settings → Google Account to check which account is active."
@@ -836,6 +844,17 @@ object Accounts {
      * What app start does for the data on screen, done again for the account that just became active: repeats that
      * passed their day while it was paused roll forward, items and calls due back return, yesterday's marks clear.
      */
+    /** The catch-up a stay on an account (account, switch) still owes; see [activate] and [payCatchUp]. */
+    @Volatile private var catchUpOwed: Pair<String, Int>? = null
+
+    /** Runs the catch-up that [stay] owes, once, and only while that stay is still the current one. */
+    private fun payCatchUp(context: Context, stay: Pair<String, Int>) {
+        if (catchUpOwed != stay) return
+        catchUpOwed = null
+        if (epoch != stay.second || state.value.active != stay.first) return
+        catchUp(context)
+    }
+
     internal fun catchUp(context: Context) {
         runCatching {
             val now = System.currentTimeMillis()
@@ -936,6 +955,7 @@ object Accounts {
                             if (!AccountStore.save(app, withCloudRead(state.value, uid)))
                                 Logger.e(app, "ACCOUNT", null, "the cloud read could not be recorded; it will be repeated at the next start")
                             rearm(app)       // records that arrived may carry alarms of their own
+                            payCatchUp(app, key)     // only now: what other devices changed is on the phone
                             cloudReadFor = null
                             Logger.e(app, "ACCOUNT", null, "read the account's cloud records after the switch back (${records.items.size} items, ${records.calls.size} calls); sync starts")
                             if (!mustReadCloudFirst(uid)) runCatching { SyncRepo.startIfEnabled(app) }
@@ -944,14 +964,17 @@ object Accounts {
                     }
                     attempt++
                     Logger.e(app, "ACCOUNT", null, "the account's cloud records could not be read after the switch back (try $attempt); nothing is uploaded, trying again")
+                    // The first try failed (no connection, most likely). Reminders must go on working meanwhile, so
+                    // the catch-up runs now on the phone's own copy; nothing is uploaded until the read succeeds.
+                    payCatchUp(app, key)
                     delay(60_000L)
                 }
             } finally { if (cloudReadFor == key) cloudReadFor = null }
         }
     }
 
-    /** Reads a saved account's folder without touching what is on screen (for the backup before a removal). */
     /**
+     * Reads a saved account's folder without touching what is on screen (for the backup before a removal).
      * [unreadable] receives the name of every file that IS there but could not be read or understood. A file that is
      * not there is simply empty; a file that is there and unreadable is data this read does not contain.
      */
@@ -1086,7 +1109,7 @@ object Accounts {
     internal fun resetForTest(context: Context) {
         AccountStore.resetForTest(context)
         busy.value = false; notice.value = null; missed.value = null; needsChooser.value = null
-        cloudReadFor = null; threadEpoch.remove()
+        cloudReadFor = null; catchUpOwed = null; threadEpoch.remove()
         firebaseSignIn = ::realFirebaseSignIn
         silentToken = ::realSilentToken
         googleLastEmail = { GoogleSync.email(it) }; googleLastToken = { GoogleSignIn.getLastSignedInAccount(it)?.idToken }
