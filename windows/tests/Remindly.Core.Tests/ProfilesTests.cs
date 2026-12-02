@@ -334,6 +334,34 @@ public class ProfileRulesTests
         Assert.Equal(100, Profiles.AlertLeft(100, 400, 380, 3, 5));
     }
 
+    /// <summary>
+    /// Review round 2 (PR #35): Work alone showed a card in column 0; Default was opened later and also took column 0.
+    /// A profile's column is its place in the list, whichever profiles are open.
+    /// </summary>
+    [Fact]
+    public void ReminderColumn_IsTheProfilesFixedPlace_NotItsPlaceAmongOpenProfiles()
+    {
+        var list = Three();
+        Assert.Equal((0, 3), Profiles.AlertSlot(list, "default"));
+        Assert.Equal((1, 3), Profiles.AlertSlot(list, "work"));
+        Assert.Equal((2, 3), Profiles.AlertSlot(list, "home"));
+        // Work's cards are in the same place whether it runs alone or with the others: nothing can be opened on top of them.
+        var workAlone = Profiles.AlertLeft(0, 1920, 380, Profiles.AlertSlot(list, "work").Column, Profiles.AlertSlot(list, "work").Columns);
+        var defaultLater = Profiles.AlertLeft(0, 1920, 380, Profiles.AlertSlot(list, "default").Column, Profiles.AlertSlot(list, "default").Columns);
+        Assert.NotEqual(workAlone, defaultLater);
+        // One profile on this PC: the card is where it always was.
+        Assert.Equal((0, 1), Profiles.AlertSlot(Profiles.Normalize(null), "default"));
+    }
+
+    /// <summary>Review round 2 (PR #35): a setting changed during a download let go of the one update lock.</summary>
+    [Fact]
+    public void UpdateLock_IsKeptWhileADownloadRuns_OrAFileWaitsToInstall()
+    {
+        Assert.False(Profiles.MayReleaseUpdateLock(downloading: true, waitingToInstall: false));
+        Assert.False(Profiles.MayReleaseUpdateLock(downloading: false, waitingToInstall: true));
+        Assert.True(Profiles.MayReleaseUpdateLock(downloading: false, waitingToInstall: false));
+    }
+
     /// <summary>Review finding (PR #35): a cancelled re-sign-in freed the profile's Google ID for another profile.</summary>
     [Fact]
     public void GoogleId_IsGivenUpOnlyWhenTheSavedSignInIsGone()
@@ -660,6 +688,56 @@ public class ProfileStoreTests : IDisposable
         Assert.True(Directory.Exists(moved));
         Assert.Equal(1, ProfileStore.PurgeRemoved(at.AddDays(31)));
         Assert.False(Directory.Exists(moved));
+    }
+
+    /// <summary>
+    /// Review round 2 (PR #35): the folder was moved away and its sign-in deleted before the list was saved; when the
+    /// save failed the profile stayed on the list with no data. Now the move is undone and the sign-in is untouched.
+    /// </summary>
+    [Fact]
+    public void RemoveThatCannotBeSaved_PutsTheFolderBack_WithItsSignIn()
+    {
+        var work = Path.Combine(_dir, "profiles", "work");
+        Directory.CreateDirectory(Path.Combine(work, "secure"));
+        File.WriteAllText(Path.Combine(work, "secure", "session.bin"), "session");
+        File.WriteAllText(Path.Combine(work, "remindly-data.json"), "{\"items\":[]}");
+        var moved = ProfileStore.MoveToRemoved("work", new DateTime(2026, 12, 2, 10, 15, 0))!;
+        Assert.False(Directory.Exists(work));
+        // The profile was started meanwhile and found nothing: an empty folder is in the way.
+        Directory.CreateDirectory(Path.Combine(work, "backups"));
+        Directory.Delete(Path.Combine(work, "backups"));
+
+        ProfileStore.MoveBack(moved, "work");
+
+        Assert.False(Directory.Exists(moved));
+        Assert.Equal("session", File.ReadAllText(Path.Combine(work, "secure", "session.bin")));
+        Assert.True(File.Exists(Path.Combine(work, "remindly-data.json")));
+    }
+
+    [Fact]
+    public void MoveBack_NeverOverwritesAFolderThatHoldsSomething()
+    {
+        var work = Path.Combine(_dir, "profiles", "work");
+        Directory.CreateDirectory(work);
+        File.WriteAllText(Path.Combine(work, "remindly-data.json"), "old");
+        var moved = ProfileStore.MoveToRemoved("work", new DateTime(2026, 12, 2, 10, 15, 0))!;
+        Directory.CreateDirectory(work);
+        File.WriteAllText(Path.Combine(work, "remindly-data.json"), "new");
+        Assert.Throws<IOException>(() => ProfileStore.MoveBack(moved, "work"));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(work, "remindly-data.json")));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(moved, "remindly-data.json")));      // and the removed copy is still there
+    }
+
+    [Fact]
+    public void SavedSignIn_IsDeletedFromARemovedFolder_OnlyWhenAsked()
+    {
+        var work = Path.Combine(_dir, "profiles", "work");
+        Directory.CreateDirectory(Path.Combine(work, "secure"));
+        File.WriteAllText(Path.Combine(work, "secure", "session.bin"), "session");
+        var moved = ProfileStore.MoveToRemoved("work", new DateTime(2026, 12, 2, 10, 15, 0))!;
+        Assert.True(File.Exists(Path.Combine(moved, "secure", "session.bin")));       // moving alone does not sign out
+        ProfileStore.DeleteSavedSignIn(moved);
+        Assert.False(Directory.Exists(Path.Combine(moved, "secure")));
     }
 
     [Fact]

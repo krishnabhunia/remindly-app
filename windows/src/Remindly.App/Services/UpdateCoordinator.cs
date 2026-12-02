@@ -114,8 +114,8 @@ public sealed class UpdateCoordinator
         }
         finally
         {
-            // Still here means nothing is being installed right now (failed, or waiting for a quiet moment in this profile).
-            if (_pendingFile == null) ReleaseUpdateLock();
+            // Still here means the download has ended: let go unless a verified file waits for a quiet moment to install.
+            if (Profiles.MayReleaseUpdateLock(downloading: false, waitingToInstall: _pendingFile != null)) ReleaseUpdateLock();
         }
     }
 
@@ -297,7 +297,9 @@ public sealed class UpdateCoordinator
         Last = null;
         _pendingFile = null;
         _pendingTimer.Stop();
-        ReleaseUpdateLock();
+        // A download that is still running keeps the update lock (it is not cancelled by a channel change and would
+        // otherwise share the downloads folder with another profile's update); it lets go when it has finished.
+        if (Profiles.MayReleaseUpdateLock(downloading: _busy, waitingToInstall: false)) ReleaseUpdateLock();
         SetStatus("Update channel changed. Check now to refresh.");
     }
 

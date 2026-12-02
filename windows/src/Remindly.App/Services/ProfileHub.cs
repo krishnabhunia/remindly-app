@@ -79,16 +79,11 @@ public static class ProfileHub
         return ids.Distinct().ToList();
     }
 
-    /// <summary>Where this profile's reminder cards stack: (this profile's column, how many profiles are open).</summary>
-    public static (int Column, int Columns) AlertColumns()
-    {
-        try
-        {
-            var open = OpenProfiles();
-            return (Math.Max(0, open.FindIndex(p => p.Id == Id)), Math.Max(1, open.Count));
-        }
-        catch { return (0, 1); }
-    }
+    /// <summary>
+    /// Where this profile's reminder cards stack: its place in the list of profiles (a fixed slot), so a profile that is
+    /// opened or closed later never lands on a card that is already showing.
+    /// </summary>
+    public static (int Column, int Columns) AlertColumns() => Profiles.AlertSlot(List, Id);
 
     // ---- opening ----
 
@@ -239,14 +234,24 @@ public static class ProfileHub
                 Log.Error($"Profiles: remove {p.Id} stopped — its folder could not be moved", last);
                 return $"{p.Name}'s folder is in use and could not be moved, so nothing was removed. Try again in a moment.";
             }
+            var r = Change($"remove {p.Id} (folder kept 30 days in {moved ?? "— it had no folder"})", l => Profiles.Remove(l, p.Id));
+            if (!r.Ok)
+            {
+                // The list still names the profile, so its folder must be where the profile looks for it: put it back.
+                // (Its saved sign-in has not been touched yet.)
+                if (moved != null)
+                {
+                    try { ProfileStore.MoveBack(moved, p.Id); Log.Error($"Profiles: remove {p.Id} was undone — the list could not be saved, the folder was put back"); }
+                    catch (Exception ex) { Log.Error($"Profiles: remove {p.Id} failed and its folder could not be put back; it is in {moved}", ex); return $"{p.Name} could not be removed, and its folder could not be put back. It is in {moved}."; }
+                }
+                return r.Error;
+            }
             if (moved != null)
             {
-                // "Signs it out": the saved Google session does not stay with the removed folder.
-                try { var secure = Path.Combine(moved, "secure"); if (Directory.Exists(secure)) Directory.Delete(secure, true); }
+                // "Signs it out", only now that the removal is final: the saved Google session does not stay with the removed folder.
+                try { ProfileStore.DeleteSavedSignIn(moved); }
                 catch (Exception ex) { Log.Error($"Profiles: the saved sign-in of removed profile {p.Id} could not be deleted", ex); }
             }
-            var r = Change($"remove {p.Id} (folder kept 30 days in {moved ?? "— it had no folder"})", l => Profiles.Remove(l, p.Id));
-            if (!r.Ok) return r.Error;
             ApplyRunEntry(r.List);
             InstallInfo.DeleteProfileShortcut(p.Name);
             return null;
