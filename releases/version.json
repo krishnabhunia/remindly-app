@@ -1,9 +1,9 @@
 {
-  "versionCode": 221009999,
-  "versionName": "2.21.0",
-  "apk": "Remindly_2.21.0.apk",
-  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.21.0/Remindly_2.21.0.apk",
-  "sha256": "e8806953d952608c18914fef36caa9683bf084d0fa6067e3f8dbdb99c38d3c29",
-  "sizeBytes": 16595713,
-  "notes": "New\n\u2022 Select Sign in with Google in the installed or portable Windows app to open your browser and choose your account. New Windows profiles use Remindly\u2019s included desktop client automatically.\n\u2022 If this PC already has a saved Google desktop client, Remindly keeps using it. You can switch to the built-in client from the sign-in window."
+  "versionCode": 222009999,
+  "versionName": "2.22.0",
+  "apk": "Remindly_2.22.0.apk",
+  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.22.0/Remindly_2.22.0.apk",
+  "sha256": "ecd3e3befe2b71cbd5c42fe35717b7b5133108f91f21bee9b5b2d92aaf6a5055",
+  "sizeBytes": 16641785,
+  "notes": "New\n\u2022 Remindly now checks the account before anything is uploaded. After you choose your Google account, it looks at two things: whether that Google ID already has Remindly data, and whose data is on this PC.\n\u2022 New account, empty PC: starts fresh, no question. Existing account, empty PC: your data downloads, no question.\n\u2022 This PC has data that is not linked to any Google ID: Remindly asks. For a new account: copy this PC's data in, or start blank. For an existing account: merge both (pre-selected), or use the account's data only.\n\u2026"
 }
