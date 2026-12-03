@@ -1,3 +1,20 @@
+# Remindly 2.28.0 — 3 Dec 2026
+
+**Windows: choose the browser for Google sign-in, or copy a sign-in link that works in any browser.**
+
+- **New — Open Google sign-in in (Windows):** the account window lists the browsers on this PC, with the Windows default first, plus **Other program…** for any browser Windows does not list. Nothing opens until you press **Open sign-in**.
+- **New — Copy sign-in link:** copies Remindly's own sign-in link, before or while Remindly waits. Paste it into any browser on this PC. The address a browser shows after Google opens belongs to that browser only, which is why copying it from the address bar did not work.
+- **New — Remembered per profile:** tick "Use this browser for … from now on" and that profile opens sign-in in it directly next time. Change it in Settings → Account & Sync → **Sign-in browser**, or with **Open in another browser ▾ → Change the browser for this profile…** while waiting.
+- **New — Countdown:** the window shows how long the link still works (5 minutes, as before). When it runs out, **Get a new link**.
+- **Changed — Windows:** on a profile's first sign-in the account window no longer opens the default browser by itself; it waits for **Open sign-in**.
+- **Changed — Windows:** a chosen browser that cannot be started is reported; Remindly does not open the default browser in its place.
+- **Unchanged:** the login check, one Google ID per profile, and Android and macOS.
+- **Limitation:** the link works on this PC only, because Google sends its answer back to Remindly on this PC.
+
+Implementation: [Issue #40](https://github.com/krishnabhunia/remindly-app/issues/40) · design `docs/design/remindly-2.24.0.D1-sign-in-browser-design.html`.
+
+---
+
 # Remindly 2.27.0 — 3 Dec 2026
 
 **Windows: updating and downgrading are two separate windows.**

@@ -106,10 +106,12 @@ public sealed class CloudAccount : IDisposable
         Notify();
     }
 
-    public async Task<bool> SignInAsync(CancellationToken cancellationToken = default)
+    /// <param name="linkReady">Design remindly-2.24.0.D1: the caller gets the sign-in link and opens or copies it
+    /// itself. Null keeps the old behaviour (the Windows default browser).</param>
+    public async Task<bool> SignInAsync(CancellationToken cancellationToken = default, Action<SignInLink>? linkReady = null)
     {
         if (Auth == null) throw new InvalidOperationException(ConfigurationError);
-        var success = await Auth.SignInAsync(cancellationToken);
+        var success = await Auth.SignInAsync(cancellationToken, linkReady: linkReady);
         // Signing in never starts an upload by itself: the sync engine refuses to run until the login
         // check has linked this PC's data to the signed-in ID.
         if (success) Sync?.SetEnabled(AppState.Current.Settings.CloudSyncEnabled &&

@@ -378,6 +378,29 @@ PF22 ☐ Close everything. Open %LOCALAPPDATA%\Remindly\profiles.json in Notepad
       profiles.json.broken-… is beside it; no data lost in any profile.
 PF23 ☐ Run: Remindly.exe --profile nothere. EXPECT: a message that the profile does not exist; nothing starts.
 
+## SB. SIGN-IN BROWSER (2.28.0, issue #40) — Windows, needs two browsers (e.g. Edge = default, and your custom one)
+
+Automated: the browser list and its order, the remembered choice, the start command (the link as one argument,
+nothing else allowed), the countdown, "a request that is not Google's answer is ignored", and expiry. NOT automated:
+everything below (real browsers, real Google sign-in, the screen).
+
+SB1 ☐ Settings → Account & Sync → Sign out (or a new profile). Open Account / Setup. EXPECT: "OPEN GOOGLE SIGN-IN IN"
+      lists your browsers, the Windows default first and tagged; NOTHING opens by itself.
+SB2 ☐ Press **Copy sign-in link** (nothing selected yet changes). EXPECT: "Sign-in link copied…", a countdown from 5:00.
+      Paste into your custom browser. EXPECT: Google's account chooser; choose the ID; Remindly signs in.
+      ⚑ This is the part that could not be checked off your PC — if Google refuses the pasted link, report it.
+SB3 ☐ Sign out. Select your custom browser, keep the tick, press **Open sign-in**. EXPECT: it opens there; sign in.
+SB4 ☐ Sign out, open Account / Setup again. EXPECT: it opens your custom browser at once ("your choice for …").
+SB5 ☐ While waiting: **Open in another browser ▾ → Microsoft Edge**. EXPECT: Edge opens the same chooser; finish there.
+      The first browser's page is simply ignored.
+SB6 ☐ Let the countdown run out (5 min). EXPECT: "The sign-in link has expired", **Get a new link** returns to the list.
+SB7 ☐ Settings → Account & Sync → Sign-in browser → Change → Ask every time. EXPECT: next sign-in shows the list again.
+SB8 ☐ Choose **Other program…** and pick a browser .exe that Windows does not list. EXPECT: it is added, selected, and works.
+SB9 ☐ Remember a browser, then uninstall or rename it. Sign in. EXPECT: "… could not be opened", the default browser does
+      NOT open; Copy sign-in link still works.
+SB10 ☐ Two profiles: Work remembers browser A, Default remembers browser B. EXPECT: each opens its own.
+SB11 ☐ Open %LOCALAPPDATA%\Remindly\remindly.log after SB9. EXPECT: the browser's name and path; the link itself is NOT in the log.
+
 ## LC. LOGIN CHECK (2.22.0, issue #32) — needs TWO Google IDs: "first" (has Remindly data) and "second"
 
 Automated: the decision table (all 9 cells), the upload gate, the set-aside copy, the alarm clean-up and the

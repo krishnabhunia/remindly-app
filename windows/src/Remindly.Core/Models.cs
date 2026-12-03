@@ -257,6 +257,13 @@ public sealed record AppSettings
     public string? UpdatePendingPinnedVersion { get; init; }
     public long UpdateLastCheck { get; init; }
     public bool StartWithWindows { get; init; }
+    /// <summary>
+    /// The browser this profile opens Google sign-in in (design remindly-2.24.0.D1): the program's path, or empty to
+    /// ask every time. Kept on this PC in this profile's own data; never sent to the cloud.
+    /// </summary>
+    public string? SignInBrowserPath { get; init; }
+    /// <summary>The name shown for <see cref="SignInBrowserPath"/>, e.g. "Brave".</summary>
+    public string? SignInBrowserName { get; init; }
     public bool CloseToTray { get; init; } = true;
     // Sharing a task list as text (2.25): how the Share window opens and what the one-click Copy lines write.
     public bool TaskShareStatus { get; init; } = true;
