@@ -468,11 +468,11 @@ public partial class MainWindow : Window
 
     private async void UpdateBannerButton_Click(object sender, RoutedEventArgs e)
     {
-        // A notification opens the exact-version chooser. It must never install
-        // whichever release happens to be latest without an explicit selection.
+        // The Update button opens the Update window (only newer versions, design UD1). Nothing installs
+        // until the version is confirmed there.
         Go(SettingsTab);
         if (PageFor(SettingsTab) is SettingsView settings)
-            await settings.OpenVersionPickerAsync();
+            await settings.OpenVersionPickerAsync(older: false);
     }
 
     // ───────────────────────── close → notification area ─────────────────────────
