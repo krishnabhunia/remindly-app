@@ -187,10 +187,16 @@ public sealed class UpdateCoordinator
         return backup;
     }
 
-    public void ClearVersionPin()
+    /// <param name="resumeAutoCheck">Resume updates (UD1): also turn automatic checks back on, which a portable
+    /// downgrade switched off so the older copy could not update itself straight back.</param>
+    public void ClearVersionPin(bool resumeAutoCheck = false)
     {
         _pendingVersionPin = null;
-        AppState.Current.UpdateSettingsQuiet(x => x with { UpdatePinnedVersion = null, UpdatePendingPinnedVersion = null });
+        AppState.Current.UpdateSettingsQuiet(x => x with
+        {
+            UpdatePinnedVersion = null, UpdatePendingPinnedVersion = null,
+            UpdateAutoCheck = resumeAutoCheck || x.UpdateAutoCheck,
+        });
         SetStatus("Version pin removed. You can choose another release.");
     }
 

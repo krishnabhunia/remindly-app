@@ -544,6 +544,8 @@ public sealed class SettingsView : ScrollViewer, IPage
             Owner = owner, ShowInTaskbar = false,
         };
         window.SetResourceReference(Window.BackgroundProperty, "SurfaceBrush");
+        // Plain TextBlocks inherit this, so labels stay readable on the dark designs' surface.
+        window.SetResourceReference(Window.ForegroundProperty, "InkBrush");
         var root = new DockPanel { Margin = new Thickness(20) };
         var head = new StackPanel();
         DockPanel.SetDock(head, Dock.Top);
@@ -553,7 +555,12 @@ public sealed class SettingsView : ScrollViewer, IPage
         {
             var pinLabel = new TextBlock { Text = $"Pinned to v{pinned}: automatic checks are paused.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
             var unpin = new Button { Content = "Resume updates", HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 0, 10) };
-            unpin.Click += (_, _) => { coordinator.ClearVersionPin(); pinLabel.Text = "Updates resumed."; unpin.IsEnabled = false; };
+            unpin.Click += (_, _) =>
+            {
+                coordinator.ClearVersionPin(resumeAutoCheck: true);
+                pinLabel.Text = "Updates resumed: automatic checks are on again.";
+                unpin.IsEnabled = false;
+            };
             head.Children.Add(pinLabel);
             head.Children.Add(unpin);
         }
