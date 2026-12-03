@@ -1,9 +1,9 @@
 {
-  "versionCode": 225009999,
-  "versionName": "2.25.0",
-  "apk": "Remindly_2.25.0.apk",
-  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.25.0/Remindly_2.25.0.apk",
-  "sha256": "97e996b263d7e00afa6805792e597f6882cfc753ec8565c29f419a5c5c052a32",
-  "sizeBytes": 16699201,
-  "notes": "New\n\u2022 Share \u25be inside every task list, on Unsorted, All tasks and Learn. The text is one task per line, for example Pay rent - Done and Call the bank - Active.\n\u2022 One-click copies in the Share \u25be menu: Copy full list, Copy Active only, Copy Done only and Copy item names only. Paste the result anywhere with Ctrl+V. Ctrl+Shift+C copies the full open list.\n\u2026"
+  "versionCode": 226009999,
+  "versionName": "2.26.0",
+  "apk": "Remindly_2.26.0.apk",
+  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.26.0/Remindly_2.26.0.apk",
+  "sha256": "0c31638e3968e3d2b10ae0e161b364298a4df1b88dcb142de0dc92093194d14e",
+  "sizeBytes": 16700921,
+  "notes": "New\n\u2022 \u2605 Make default in Settings \u2192 Profiles. The default profile is the one the Start-menu icon, an old shortcut and Windows start-up open. The profile menu marks it with \u2605 and Settings shows a \u2605 Default label.\nChanged\n\u2022 Any profile can be removed, the first one too. Its folder is kept for 30 days in profiles\\_removed\\, exactly like the others. The Google account and its cloud data are not touched.\n\u2022 The profile of this window can be removed from its own Settings: the window closes and the default profile opens.\n\u2026"
 }
