@@ -39,10 +39,10 @@ public static class ProfileUi
             bool mine = profile.Id == ProfileHub.Id;
             bool open = ProfileHub.IsOpen(profile.Id);
             var status = Profiles.RowStatus(profile, ProfileHub.Id, open);
-            var line = mine ? (string.IsNullOrEmpty(profile.Email) ? "this window ✓" : $"{profile.Email} · this window ✓")
+            var line = mine ? (string.IsNullOrEmpty(profile.Email) ? "this window ✓" : $"{profile.Email} · this window ✓") + (profile.IsDefault ? " · default" : "")
                 : status + (open ? " · Bring to front" : " · Open window");
             // A context menu keeps Windows' own colours in every design, so the row uses the system menu colours too.
-            var name = new TextBlock { Text = profile.Name, FontWeight = FontWeights.SemiBold, Foreground = SystemColors.MenuTextBrush };
+            var name = new TextBlock { Text = profile.IsDefault ? profile.Name + "  ★" : profile.Name, FontWeight = FontWeights.SemiBold, Foreground = SystemColors.MenuTextBrush };
             var sub = new TextBlock { Text = line, FontSize = 12, Foreground = SystemColors.GrayTextBrush };
             var item = new MenuItem { Header = Ui.Row(Dot(profile), Ui.Stack(name, sub)) };
             AutomationProperties.SetName(item, $"Profile {profile.Name}, {status}");
@@ -167,6 +167,64 @@ public sealed class RenameProfileWindow : EditorWindow
     {
         var r = ProfileHub.Rename(_profile.Id, _name.Text);
         if (!r.Ok) { ShowWarning(r.Error); return false; }
+        return true;
+    }
+}
+
+/// <summary>
+/// Design D1 (2.24.0) — removing a profile: any profile, the first one and this window's too. When it is the default
+/// profile and others remain, the user picks the new default (the first other one pre-selected). When it is the last
+/// profile, Remindly starts again with one new empty profile.
+/// </summary>
+public sealed class RemoveProfileWindow : EditorWindow
+{
+    private readonly Profile _profile;
+    private readonly List<(RadioButton Button, Profile Profile)> _choices = new();
+
+    public RemoveProfileWindow(Profile profile) : base("Remove profile", 500)
+    {
+        _profile = profile;
+        var list = ProfileHub.List;
+        bool mine = profile.Id == ProfileHub.Id;
+        bool last = list.Count == 1;
+        var account = string.IsNullOrEmpty(profile.Email) ? "" : $" ({profile.Email})";
+        Form.Children.Add(Ui.Text($"Remove the profile {profile.Name}{account}?", 15, FontWeights.SemiBold));
+        string what = last
+            ? $"{profile.Name} is the only profile on this PC. Removing it signs it out and keeps its folder in profiles\\_removed\\ for 30 days."
+            : (profile.IsDefault ? $"{profile.Name} is the default profile" + (mine ? " and this window" : "") + ". " : mine ? "This is the profile of this window. " : "")
+              + "Its window closes, it is signed out, and its folder is kept in profiles\\_removed\\ for 30 days.";
+        Form.Children.Add(Ui.Sub(what + " The Google account and its cloud data are not touched."));
+        if (last)
+            Form.Children.Add(Ui.Sub($"Remindly then starts again with one new empty profile called \"{Profiles.FreshName}\", not signed in."));
+        else if (profile.IsDefault)
+        {
+            Field("New default profile", new Border());
+            var next = Profiles.NextDefault(list, profile.Id);
+            foreach (var other in list.Where(p => p.Id != profile.Id))
+            {
+                var label = string.IsNullOrEmpty(other.Email) ? other.Name : $"{other.Name} · {other.Email}";
+                var rb = new RadioButton { Content = Ui.Row(ProfileUi.Dot(other, 18), Ui.Text(label, 13.5, wrap: false)), GroupName = "new-default",
+                    IsChecked = other.Id == next?.Id, Margin = new Thickness(0, 4, 0, 4) };
+                AutomationProperties.SetName(rb, $"Make {other.Name} the default profile");
+                _choices.Add((rb, other));
+                Form.Children.Add(rb);
+            }
+            if (mine) Form.Children.Add(Ui.Sub("After removing, the new default profile opens in place of this window."));
+        }
+        else if (mine)
+            Form.Children.Add(Ui.Sub($"After removing, the default profile ({Profiles.DefaultOf(list).Name}) opens in place of this window."));
+        AddButtons(last ? "Remove and start empty" : $"Remove {profile.Name}");
+    }
+
+    /// <summary>True once the profile is gone (or, for this window, the hand-over has started).</summary>
+    public bool Removed { get; private set; }
+
+    protected override bool Save()
+    {
+        var newDefault = _choices.FirstOrDefault(c => c.Button.IsChecked == true).Profile?.Id;
+        var error = ProfileHub.Remove(_profile.Id, newDefault);
+        if (error != null) { ShowWarning(error); return false; }
+        Removed = true;
         return true;
     }
 }

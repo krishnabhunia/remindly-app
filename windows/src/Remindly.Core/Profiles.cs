@@ -14,6 +14,8 @@ public sealed class Profile
     public string? Uid { get; set; }
     public string? Email { get; set; }
     public long CreatedAt { get; set; }
+    /// <summary>The profile the Start-menu icon and a plain start open. Exactly one profile in a normalized list has it.</summary>
+    public bool IsDefault { get; set; }
 
     public Profile Copy() => (Profile)MemberwiseClone();
 }
@@ -40,12 +42,15 @@ public sealed class ReopenEntry
 
 /// <summary>
 /// Profile rules with no IO: the list, the cap, names, colours, the one-Google-ID rule, lock names and folders.
-/// The first profile ("default") is the folder Remindly always used, so nothing moves on upgrade.
+/// The profile with id "default" lives in the folder Remindly always used, so nothing moves on upgrade. Since 2.26 it is
+/// an ordinary profile: it can be removed, and any profile can be the default one (<see cref="Profile.IsDefault"/>).
 /// </summary>
 public static class Profiles
 {
     public const string DefaultId = "default";
     public const string DefaultName = "Default";
+    /// <summary>The name of the empty profile Remindly starts with again after the last profile was removed.</summary>
+    public const string FreshName = "Profile";
     public const string RemovedFolder = "_removed";
     public const int Max = 5;
     public const int MaxNameLength = 24;
@@ -60,24 +65,26 @@ public static class Profiles
 
     // ---- the list ----
 
-    /// <summary>Makes any list safe to use: the first profile always exists and comes first, ids are valid and unique, at most five.</summary>
+    /// <summary>
+    /// Makes any list safe to use: ids are valid and unique, at most five, the order is kept, never empty (an empty list
+    /// becomes one profile in the base folder), and exactly one profile is the default — the first one marked, else the
+    /// profile "default" (a list written before 2.26 marks none), else the first.
+    /// </summary>
     public static List<Profile> Normalize(IEnumerable<Profile?>? raw)
     {
         var result = new List<Profile>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        Profile? first = null;
-        var rest = new List<Profile>();
         foreach (var p0 in raw ?? Array.Empty<Profile?>())
         {
             if (p0 == null) continue;
             var p = p0.Copy();
             p.Id = (p.Id ?? "").Trim().ToLowerInvariant();
             if (!IsValidId(p.Id) || !seen.Add(p.Id)) continue;
-            if (p.Id == DefaultId) first = p; else rest.Add(p);
+            if (result.Count < Max) result.Add(p);
         }
-        first ??= new Profile { Id = DefaultId };
-        result.Add(first);
-        result.AddRange(rest.Take(Max - 1));
+        if (result.Count == 0) result.Add(new Profile { Id = DefaultId });
+        var chosen = result.FirstOrDefault(p => p.IsDefault) ?? Find(result, DefaultId) ?? result[0];
+        foreach (var p in result) p.IsDefault = ReferenceEquals(p, chosen);
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var usedColours = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in result)
@@ -182,6 +189,33 @@ public static class Profiles
     public static Profile? Find(IEnumerable<Profile> list, string? id) =>
         list.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The default profile: the one a plain start (Start menu, an old shortcut, Windows start-up) opens.</summary>
+    public static Profile DefaultOf(IReadOnlyCollection<Profile> list) =>
+        list.FirstOrDefault(p => p.IsDefault) ?? Find(list, DefaultId) ?? list.FirstOrDefault() ?? new Profile { Id = DefaultId, Name = DefaultName, IsDefault = true };
+
+    /// <summary>"★ Make default".</summary>
+    public static ProfileChange SetDefault(IEnumerable<Profile> current, string id)
+    {
+        var list = Normalize(current);
+        var p = Find(list, id);
+        if (p == null) return new(list, null, "That profile no longer exists.");
+        foreach (var x in list) x.IsDefault = ReferenceEquals(x, p);
+        return new(list, p, null);
+    }
+
+    /// <summary>
+    /// Which profile becomes the default when <paramref name="removing"/> goes: the one asked for when it stays, else the
+    /// first other profile; null when <paramref name="removing"/> is not the default (nothing changes) or is the last one.
+    /// </summary>
+    public static Profile? NextDefault(IReadOnlyCollection<Profile> list, string removing, string? wanted = null)
+    {
+        var gone = Find(list, removing);
+        if (gone == null || !DefaultOf(list).Id.Equals(gone.Id, StringComparison.Ordinal)) return null;
+        var others = list.Where(p => p.Id != gone.Id).ToList();
+        if (others.Count == 0) return null;
+        return Find(others, wanted) ?? others[0];
+    }
+
     public static bool CanAdd(IReadOnlyCollection<Profile> list) => list.Count < Max;
 
     /// <summary>"3 of 5" — how the menu and Settings count profiles.</summary>
@@ -245,14 +279,24 @@ public static class Profiles
         return new(list, p, null);
     }
 
-    /// <summary>The first profile can never be removed: it is the folder Remindly always used.</summary>
-    public static ProfileChange Remove(IEnumerable<Profile> current, string id)
+    /// <summary>
+    /// Takes a profile off the list — any profile, the first one too. When it was the default, <paramref name="newDefault"/>
+    /// (or the first other profile) becomes the default. When it was the last one, one new empty profile called
+    /// "Profile" takes its place in the base folder, so Remindly always has a profile to open.
+    /// </summary>
+    public static ProfileChange Remove(IEnumerable<Profile> current, string id, string? newDefault = null, long now = 0)
     {
         var list = Normalize(current);
         var p = Find(list, id);
         if (p == null) return new(list, null, "That profile no longer exists.");
-        if (p.Id == DefaultId) return new(list, null, "The first profile cannot be removed.");
+        var next = NextDefault(list, p.Id, newDefault);
         list.Remove(p);
+        if (list.Count == 0)
+        {
+            list.Add(new Profile { Id = DefaultId, Name = FreshName, Colour = Palette[0], CreatedAt = now, IsDefault = true });
+            return new(list, p, null);
+        }
+        if (next != null) foreach (var x in list) x.IsDefault = x.Id == next.Id;
         return new(list, p, null);
     }
 
@@ -344,9 +388,10 @@ public static class Profiles
     /// <summary>How the menu describes a row.</summary>
     public static string RowStatus(Profile p, string thisId, bool open)
     {
-        if (p.Id == thisId) return "this window";
+        var mark = p.IsDefault ? " · default" : "";
+        if (p.Id == thisId) return "this window" + mark;
         var account = string.IsNullOrEmpty(p.Email) ? "not signed in" : p.Email;
-        return open ? $"{account} · open" : $"{account} · closed";
+        return (open ? $"{account} · open" : $"{account} · closed") + mark;
     }
 
     // ---- desktop shortcuts ----
@@ -427,6 +472,18 @@ public static class Profiles
 
     public static string RemovedRoot(string baseRoot) => Path.Combine(baseRoot, "profiles", RemovedFolder);
 
+    /// <summary>
+    /// What in the base folder belongs to every profile rather than to the profile "default", whose data sits there too:
+    /// the profile list and its lock, the other profiles, downloads, the update lock and the reopen notes. Removing
+    /// "default" moves everything else and never these.
+    /// </summary>
+    public static bool IsSharedRootEntry(string name)
+    {
+        var n = (name ?? "").ToLowerInvariant();
+        return n is "profiles" or "updates" or "profiles.lock" or "update.lock"
+            || n.StartsWith("profiles.json", StringComparison.Ordinal) || n.StartsWith("reopen.json", StringComparison.Ordinal);
+    }
+
     /// <summary>"work-20261202-101500" — the id and when it was removed.</summary>
     public static string RemovedFolderName(string id, DateTime removedAt) => $"{id}-{removedAt:yyyyMMdd-HHmmss}";
 
@@ -457,12 +514,12 @@ public static class Profiles
 
     /// <summary>
     /// The profiles the one Run entry starts, hidden in the tray. An entry written before profiles existed
-    /// means "start Remindly", so with no profile marked it starts the first one.
+    /// means "start Remindly", so with no profile marked it starts the default profile.
     /// </summary>
     public static List<string> AutostartIds(IReadOnlyCollection<Profile> list)
     {
         var ids = list.Where(p => p.StartWithWindows).Select(p => p.Id).ToList();
-        return ids.Count > 0 ? ids : new List<string> { DefaultId };
+        return ids.Count > 0 ? ids : new List<string> { DefaultOf(list).Id };
     }
 
     public static bool AnyStartsWithWindows(IEnumerable<Profile> list) => list.Any(p => p.StartWithWindows);
@@ -491,11 +548,35 @@ public static class Profiles
         _ => string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1],
     };
 
-    /// <summary>Arguments that start one profile: nothing extra for the first, so old shortcuts keep working.</summary>
+    /// <summary>
+    /// Arguments of the hand-over that removes this window's own profile once the window has closed:
+    /// "--finish-remove home --new-default work".
+    /// </summary>
+    public static string FinishRemoveArguments(string id, string? newDefault, string? baseDirOverride = null)
+    {
+        var parts = new List<string> { "--finish-remove", id };
+        if (!string.IsNullOrEmpty(newDefault) && IsValidId(newDefault)) { parts.Add("--new-default"); parts.Add(newDefault); }
+        if (!string.IsNullOrEmpty(baseDirOverride)) { parts.Add("--data-dir"); parts.Add("\"" + baseDirOverride.TrimEnd('\\') + "\""); }
+        return string.Join(" ", parts);
+    }
+
+    /// <summary>
+    /// Arguments that start exactly this profile — always with --profile, the first profile too: since 2.26 a start
+    /// without --profile opens whichever profile is the default (review finding, PR #46). Only the restart after an
+    /// update is a plain start on purpose; it uses <see cref="PlainStartArguments"/>.
+    /// </summary>
     public static string StartArguments(string id, bool tray = false, string? baseDirOverride = null, bool updated = false, bool cloudSetup = false)
     {
-        var parts = new List<string>();
-        if (!string.IsNullOrEmpty(id) && id != DefaultId) { parts.Add("--profile"); parts.Add(id); }
+        var parts = new List<string> { "--profile", string.IsNullOrEmpty(id) ? DefaultId : id };
+        return Finish(parts, tray, baseDirOverride, updated, cloudSetup);
+    }
+
+    /// <summary>A start that names no profile: it opens the default profile (the restart after an update reads the reopen notes there).</summary>
+    public static string PlainStartArguments(bool tray = false, string? baseDirOverride = null, bool updated = false) =>
+        Finish(new List<string>(), tray, baseDirOverride, updated, cloudSetup: false);
+
+    private static string Finish(List<string> parts, bool tray, string? baseDirOverride, bool updated, bool cloudSetup)
+    {
         if (tray) parts.Add("--tray");
         if (updated) parts.Add("--updated");
         if (cloudSetup) parts.Add("--cloud-setup");
@@ -530,7 +611,7 @@ public static class ProfileStore
 
     /// <summary>Profiles whose folders exist: the names are lost with a damaged list, the data is not.</summary>
     private static IEnumerable<Profile> FromFolders() =>
-        FolderIds().Select(id => new Profile { Id = id });
+        new[] { Profiles.DefaultId }.Concat(FolderIds()).Select(id => new Profile { Id = id });
 
     /// <summary>Ids of the folders under profiles\ (never _removed), so a new profile cannot land on an old folder.</summary>
     public static List<string> FolderIds()
@@ -602,18 +683,66 @@ public static class ProfileStore
     /// <summary>
     /// Moves a removed profile's folder to profiles\_removed\ (kept 30 days). Returns the new place, or null when there was no folder.
     /// Throws when the folder is in use, so the caller can leave the profile in the list.
+    /// The profile "default" has no folder of its own: its data sits in the base folder next to what every profile shares,
+    /// so its own files and folders are moved one by one (<see cref="Profiles.IsSharedRootEntry"/> stay). When one of them
+    /// cannot be moved, the ones already moved go back and the error is thrown.
     /// </summary>
     public static string? MoveToRemoved(string id, DateTime now)
     {
-        if (!Profiles.IsValidId(id) || id == Profiles.DefaultId) throw new ArgumentException("not a removable profile", nameof(id));
-        var from = Profiles.FolderFor(AppPaths.BaseRoot, id);
-        if (!Directory.Exists(from)) return null;
+        if (!Profiles.IsValidId(id)) throw new ArgumentException("not a removable profile", nameof(id));
         var root = Profiles.RemovedRoot(AppPaths.BaseRoot);
+        string Target()
+        {
+            var to = Path.Combine(root, Profiles.RemovedFolderName(id, now));
+            for (var n = 2; Directory.Exists(to); n++) to = Path.Combine(root, Profiles.RemovedFolderName(id, now.AddSeconds(n)));
+            return to;
+        }
+        if (id != Profiles.DefaultId)
+        {
+            var from = Profiles.FolderFor(AppPaths.BaseRoot, id);
+            if (!Directory.Exists(from)) return null;
+            Directory.CreateDirectory(root);
+            var to = Target();
+            Directory.Move(from, to);
+            return to;
+        }
+        var own = DefaultEntries();
+        if (own.Count == 0) return null;
         Directory.CreateDirectory(root);
-        var to = Path.Combine(root, Profiles.RemovedFolderName(id, now));
-        for (var n = 2; Directory.Exists(to); n++) to = Path.Combine(root, Profiles.RemovedFolderName(id, now.AddSeconds(n)));
-        Directory.Move(from, to);
-        return to;
+        var dest = Target();
+        Directory.CreateDirectory(dest);
+        var moved = new List<string>();
+        try
+        {
+            foreach (var entry in own)
+            {
+                var name = Path.GetFileName(entry);
+                var target = Path.Combine(dest, name);
+                if (Directory.Exists(entry)) Directory.Move(entry, target); else File.Move(entry, target);
+                moved.Add(name);
+            }
+            return dest;
+        }
+        catch
+        {
+            foreach (var name in moved) TryMove(Path.Combine(dest, name), Path.Combine(AppPaths.BaseRoot, name));
+            try { if (!Directory.EnumerateFileSystemEntries(dest).Any()) Directory.Delete(dest); } catch { }
+            throw;
+        }
+    }
+
+    /// <summary>The files and folders of the profile "default" in the base folder (everything that is not shared).</summary>
+    private static List<string> DefaultEntries()
+    {
+        if (!Directory.Exists(AppPaths.BaseRoot)) return new();
+        return Directory.EnumerateFileSystemEntries(AppPaths.BaseRoot)
+            .Where(e => !Profiles.IsSharedRootEntry(Path.GetFileName(e))).OrderBy(e => e, StringComparer.Ordinal).ToList();
+    }
+
+    private static void TryMove(string from, string to)
+    {
+        try { if (Directory.Exists(from)) Directory.Move(from, to); else if (File.Exists(from)) File.Move(from, to); }
+        catch (Exception ex) { Log.Error($"could not move {from} back to {to}", ex); }
     }
 
     /// <summary>
@@ -622,9 +751,21 @@ public static class ProfileStore
     /// </summary>
     public static void MoveBack(string movedTo, string id)
     {
-        if (!Profiles.IsValidId(id) || id == Profiles.DefaultId) throw new ArgumentException("not a removable profile", nameof(id));
-        var home = Profiles.FolderFor(AppPaths.BaseRoot, id);
+        if (!Profiles.IsValidId(id)) throw new ArgumentException("not a removable profile", nameof(id));
         if (!Directory.Exists(movedTo)) throw new DirectoryNotFoundException(movedTo);
+        if (id == Profiles.DefaultId)
+        {
+            // Back into the base folder, entry by entry. Something written there meanwhile (a log line) is never overwritten.
+            foreach (var entry in Directory.EnumerateFileSystemEntries(movedTo).ToList())
+            {
+                var home0 = Path.Combine(AppPaths.BaseRoot, Path.GetFileName(entry));
+                if (File.Exists(home0) || Directory.Exists(home0)) throw new IOException($"{home0} was created again; the rest stays in {movedTo}.");
+                if (Directory.Exists(entry)) Directory.Move(entry, home0); else File.Move(entry, home0);
+            }
+            Directory.Delete(movedTo);
+            return;
+        }
+        var home = Profiles.FolderFor(AppPaths.BaseRoot, id);
         if (Directory.Exists(home))
         {
             // Nothing can have been written there meanwhile except an empty folder made by a start attempt.

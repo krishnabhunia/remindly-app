@@ -159,6 +159,22 @@ class V224AccountsTest {
         assertEquals(listOf("uid-first"), withAccountRemoved(two(), "uid-second").accounts.map { it.uid })
     }
 
+    /** D1 (2.24.0): the active ID can be removed; the phone switches to the chosen ID, else the first other one. */
+    @Test fun removingTheActiveAccount_switchesToTheChosenOrTheFirstOther() {
+        val third = SavedAccount(uid = "uid-third", email = "third.id@gmail.com", name = "Family", folder = "acc-3")
+        val three = two().copy(accounts = two().accounts + third)
+        assertEquals("uid-third", accountAfterRemoving(three, "uid-first", "uid-third")!!.uid)
+        assertEquals("uid-second", accountAfterRemoving(three, "uid-first")!!.uid)
+        assertEquals("uid-second", accountAfterRemoving(three, "uid-first", "uid-gone")!!.uid)
+        // Never the removed one itself, even when asked.
+        assertEquals("uid-second", accountAfterRemoving(three, "uid-first", "uid-first")!!.uid)
+        // The last saved ID: nothing to switch to.
+        assertNull(accountAfterRemoving(two().copy(accounts = listOf(two().accounts.first())), "uid-first"))
+        // The engine signs out first: once it is no longer active, the pure rule removes it.
+        val signedOut = withActive(three, "", 5L)
+        assertEquals(listOf("uid-second", "uid-third"), withAccountRemoved(signedOut, "uid-first").accounts.map { it.uid })
+    }
+
     @Test fun rename_refusesAnEmptyOrRepeatedName() {
         assertEquals("Office", findAccount(withAccountRenamed(two(), "uid-second", "  Office ").first, "uid-second")!!.name)
         assertTrue(withAccountRenamed(two(), "uid-second", "  ").second != null)

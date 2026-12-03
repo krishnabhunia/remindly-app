@@ -1,4 +1,4 @@
-# Remindly 2.26.0 — 3 Dec 2026
+# Remindly 2.27.0 — 3 Dec 2026
 
 **Windows: updating and downgrading are two separate windows.**
 
