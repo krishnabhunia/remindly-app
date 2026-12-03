@@ -38,12 +38,22 @@ public sealed class CloudAccount : IDisposable
                 else Log.Error("AUTH " + message, error);
             };
             _gateway = new FirestoreTransport(config, Auth);
+            // The live listener: every cloud change arrives, whatever timestamp the phone gave it (issue #23).
+            var feed = new FirestoreLiveFeed(config, Auth, DesktopCloudSync.Collections)
+            {
+                Log = (message, error) =>
+                {
+                    if (error == null) Log.Info("SYNC " + message);
+                    else Log.Error("SYNC " + message, error);
+                },
+            };
             Sync = new DesktopCloudSync(_gateway, Auth,
                 snapshot: () => Application.Current.Dispatcher.Invoke(() =>
                     Json.Deserialize(Json.Serialize(AppState.Current.Data))!),
                 apply: incoming => Application.Current.Dispatcher.Invoke(() => AppState.Current.ApplyCloud(incoming)),
                 // The gate every sync cycle passes: no link to the signed-in ID, no upload.
-                linkedUid: () => Application.Current.Dispatcher.Invoke(() => AppState.Current.Settings.CloudLinkedUid));
+                linkedUid: () => Application.Current.Dispatcher.Invoke(() => AppState.Current.Settings.CloudLinkedUid),
+                feed: feed);
             Auth.Changed += Notify;
             Sync.Changed += Notify;
         }

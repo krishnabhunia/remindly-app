@@ -3,309 +3,237 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Remindly 2.24.0 · D1 · Windows: choose the browser for Google sign-in</title>
+<title>Remindly 2.24.0 · D1 — Any profile removable, default profile changeable</title>
 <style>
-:root{
-  --ink:#14161B; --ink2:#444A57; --ink3:#5F6673; --line:#1A1A1A; --soft:#D9DCE3;
-  --page:#F4F5F8; --blue:#1A3E8C; --blue-t:#E6ECF8; --red:#C00000; --red-t:#FBEAEA;
-  --green:#0B7A55; --green-t:#E3F4EC; --amber:#8A5A00; --amber-t:#FFF4DC; --teal:#0F766E;
-}
-*{box-sizing:border-box}
-body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 Calibri,Carlito,"Segoe UI",system-ui,sans-serif}
-.wrap{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
-h1{font-size:28px;line-height:1.2;margin:0 0 6px;color:var(--blue);text-wrap:balance}
-h2{font-size:21px;margin:44px 0 6px;color:var(--blue);border-bottom:1px solid var(--line);padding-bottom:6px}
-h3{font-size:16px;margin:22px 0 8px}
-p{margin:6px 0 10px;max-width:96ch}
-.lede{color:var(--ink2);font-size:16px}
-.meta{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
-.tag{font-size:13px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:#fff}
-.tag.red{background:var(--red-t);color:var(--red);font-weight:700}
-.tag.blue{background:var(--blue-t);color:var(--blue);font-weight:700}
-.key{color:var(--red);font-weight:700}
-code{font:13px/1.4 Consolas,"Cascadia Mono",monospace;background:#EDEFF3;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
-.scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;background:#fff;margin:8px 0 14px}
-th,td{border:1px solid var(--line);padding:7px 9px;vertical-align:top;text-align:left;font-size:14px}
-th{background:var(--blue-t);color:var(--blue);font-weight:700}
-td.n,th.n{width:52px;text-align:center;white-space:nowrap}
-tr.alt td{background:#F1F2F5}
-td.rec{background:var(--green-t)}
-.pill{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
-.pill.g{background:var(--green-t);color:var(--green)} .pill.a{background:var(--amber-t);color:var(--amber)}
-.pill.r{background:var(--red-t);color:var(--red)} .pill.b{background:var(--blue-t);color:var(--blue)}
-.cap{font-size:13px;color:var(--ink3);margin:8px 0 0}
-.flag{border:1px solid var(--line);border-left:6px solid var(--red);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
-.flag > b:first-child{color:var(--red)}
-.note{border:1px solid var(--line);border-left:6px solid var(--blue);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
-.note > b:first-child{color:var(--blue)}
-.flag ol,.note ol{margin:6px 0 2px;padding-left:22px} .flag li,.note li{margin:3px 0}
-
-/* desktop mock-ups */
-.desk{background:linear-gradient(160deg,#CBD3E6,#DCE2EE);border:1px solid var(--line);border-radius:12px;padding:18px}
-.wins{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:18px;align-items:start}
-.win{background:#FBFBFC;border:1px solid var(--line);border-radius:9px;overflow:hidden;box-shadow:0 10px 24px rgba(20,22,27,.22)}
-.stripe{height:5px;background:#0F766E}
-.titlebar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#EEF0F3;border-bottom:1px solid var(--soft);font-size:13px}
-.titlebar .ico{width:16px;height:16px;border-radius:4px;background:var(--blue);flex:none}
-.titlebar .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.titlebar .ctl{letter-spacing:10px;color:var(--ink3)}
-.pane{padding:16px 18px 18px}
-.steps{font-size:12px;letter-spacing:.06em;color:var(--ink3)}
-.pane h4{font-size:20px;margin:4px 0 6px}
-.sub{color:var(--ink2);font-size:14px;margin:0 0 10px}
-.grp{border:1px solid var(--soft);border-radius:8px;background:#fff;margin:10px 0}
-.grp .lbl{font-size:12px;letter-spacing:.06em;color:var(--ink3);padding:8px 12px 2px}
-.opt{display:flex;align-items:center;gap:10px;padding:7px 12px;border-top:1px solid #EEF0F3;font-size:14px}
-.opt:first-of-type{border-top:0}
-.radio{width:16px;height:16px;border:2px solid var(--ink3);border-radius:50%;flex:none;position:relative}
-.radio.on{border-color:var(--blue)} .radio.on::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--blue)}
-.bico{width:18px;height:18px;border-radius:5px;flex:none;border:1px solid var(--line)}
-.opt .hint{margin-left:auto;font-size:12px;color:var(--ink3)}
-.chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 2px}
-.box{width:16px;height:16px;border:2px solid var(--blue);border-radius:4px;background:var(--blue);color:#fff;font-size:12px;line-height:12px;text-align:center;flex:none}
-.box.off{background:#fff;border-color:var(--ink3)}
-.row{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}
-.btn{font:inherit;font-size:14px;padding:7px 14px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--ink);white-space:nowrap}
-.btn.p{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:700}
-.btn.q{border-style:dashed}
-.wait{display:flex;align-items:center;gap:10px;border:1px solid var(--soft);border-radius:8px;background:var(--blue-t);padding:10px 12px;margin:10px 0;font-size:14px}
-.spin{width:18px;height:18px;border-radius:50%;border:3px solid #B8C6E6;border-top-color:var(--blue);flex:none}
-.timer{margin-left:auto;font:700 14px Consolas,monospace;color:var(--blue)}
-.msg{border-radius:8px;padding:8px 12px;font-size:14px;margin:10px 0;border:1px solid var(--line)}
-.msg.ok{background:var(--green-t);color:var(--green)} .msg.warn{background:var(--amber-t);color:var(--amber)} .msg.err{background:var(--red-t);color:var(--red)}
-.small{font-size:13px;color:var(--ink3);margin:8px 2px 0}
-.setrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--soft);border-radius:8px;background:#fff;font-size:14px}
-.setrow .v{margin-left:auto;color:var(--ink2)}
-.lab{font-weight:700;color:var(--blue);margin:0 0 8px;font-size:14px}
-.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:10px 0}
-.fb{flex:1 1 170px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:9px 11px;font-size:14px}
-.fb b{display:block;color:var(--blue)}
-.fb.bad{background:var(--red-t)} .fb.bad b{color:var(--red)}
-.fb.good{background:var(--green-t)} .fb.good b{color:var(--green)}
-.arr{align-self:center;color:var(--ink3);font-weight:700}
+  :root{--blue:#1E40AF;--blue-soft:#EAF0FF;--red:#B91C1C;--red-soft:#FDECEC;--ink:#111827;--sub:#4B5563;--line:#D1D5DB;--ok:#15803D;--ok-soft:#E8F6EE;--warn:#92400E;--warn-soft:#FFF5E1}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Calibri,Carlito,system-ui,sans-serif;color:var(--ink);background:#F3F4F6;font-size:15px;line-height:1.45}
+  header{background:#fff;border-bottom:1px solid var(--line);padding:22px 32px}
+  header h1{margin:0;font-size:22px;color:var(--blue)}
+  header p{margin:6px 0 0;color:var(--sub)}
+  main{max-width:1180px;margin:0 auto;padding:24px 20px 60px}
+  h2{font-size:18px;color:var(--blue);margin:34px 0 10px;border-bottom:2px solid var(--blue-soft);padding-bottom:6px}
+  .note{background:#fff;border:1px solid var(--line);border-left:4px solid var(--red);padding:10px 14px;margin:10px 0}
+  .flag{color:var(--red);font-weight:700}
+  table{border-collapse:collapse;width:100%;background:#fff;margin:8px 0}
+  th,td{border:1px solid #000;padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:var(--blue-soft);color:var(--blue)}
+  td.n,th.n{width:56px;text-align:center}
+  tbody tr:nth-child(even){background:#F7F7F7}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+  @media (max-width:980px){.pair{grid-template-columns:1fr}}
+  .cap{font-weight:700;margin:0 0 6px}.cap.before{color:var(--sub)}.cap.after{color:var(--blue)}
+  /* Windows window frame */
+  .win{background:#fff;border:1px solid #9CA3AF;border-radius:8px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.08)}
+  .tbar{display:flex;align-items:center;justify-content:space-between;background:#F9FAFB;border-bottom:1px solid var(--line);padding:7px 12px;font-size:13px}
+  .tbar .ctl{letter-spacing:12px;color:#6B7280}
+  .wbody{padding:14px 16px}
+  .sec h3{margin:0;font-size:16px}.sec .lead{color:var(--sub);font-size:13px;margin:2px 0 8px}
+  .prow{display:grid;grid-template-columns:38px 1fr;gap:10px;border-top:1px solid var(--line);padding:10px 0}
+  .dot{width:30px;height:30px;border-radius:50%;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px}
+  .pname{font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pill{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:10px}
+  .pill.me{background:var(--blue-soft);color:var(--blue)}
+  .pill.def{background:var(--warn-soft);color:var(--warn)}
+  .psub{color:var(--sub);font-size:13px}
+  .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
+  .btn{border:1px solid #9CA3AF;background:#fff;border-radius:5px;padding:4px 10px;font-size:12.5px;white-space:nowrap}
+  .btn.danger{border-color:var(--red);color:var(--red)}
+  .btn.off{opacity:.4}
+  .btn.prim{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.new{outline:2px dashed var(--red);outline-offset:2px}
+  .chk{font-size:12.5px;margin-right:6px}
+  .foot{color:var(--sub);font-size:12.5px;margin-top:8px}
+  .foot.new{color:var(--red)}
+  /* dialog */
+  .dlg{background:#fff;border:1px solid #6B7280;border-radius:8px;max-width:560px;box-shadow:0 10px 28px rgba(0,0,0,.18);margin:6px 0}
+  .dlg .db{padding:16px 18px}.dlg h4{margin:0 0 8px;font-size:16px}
+  .dlg .dact{display:flex;justify-content:flex-end;gap:8px;padding:10px 18px;border-top:1px solid var(--line);background:#F9FAFB}
+  .radio{display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14px}
+  .radio i{width:14px;height:14px;border:2px solid var(--blue);border-radius:50%;display:inline-block}
+  .radio i.on{background:radial-gradient(var(--blue) 45%,#fff 50%)}
+  /* menu */
+  .menu{background:#fff;border:1px solid #6B7280;border-radius:8px;width:340px;box-shadow:0 8px 22px rgba(0,0,0,.14);font-size:13.5px}
+  .mi{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;padding:7px 12px;border-bottom:1px solid #EEE}
+  .mi .s{color:var(--sub);font-size:12px}
+  .mi .star{color:#B45309;font-size:15px}
+  /* phone */
+  .phone{width:330px;border:10px solid #1F2937;border-radius:34px;background:#fff;overflow:hidden;box-shadow:0 8px 22px rgba(0,0,0,.15)}
+  .pbar{height:24px;background:#F3F4F6;font-size:11px;padding:4px 14px;color:#374151}
+  .scr{height:560px;position:relative;background:#F8FAFC}
+  .sheet{position:absolute;left:0;right:0;bottom:0;top:25%;background:#fff;border-radius:18px 18px 0 0;border-top:1px solid var(--line);padding:14px 16px;box-shadow:0 -4px 14px rgba(0,0,0,.08)}
+  .grab{width:40px;height:4px;background:#CBD5E1;border-radius:2px;margin:0 auto 10px}
+  .acc{display:grid;grid-template-columns:32px 1fr 22px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #EEE;font-size:13.5px}
+  .acc .s{color:var(--sub);font-size:12px}
+  .mm{position:absolute;right:20px;top:150px;background:#fff;border:1px solid #9CA3AF;border-radius:6px;font-size:13px;box-shadow:0 6px 16px rgba(0,0,0,.15);width:205px}
+  .mm div{padding:9px 12px;border-bottom:1px solid #EEE}
+  /* flow */
+  .flow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);padding:14px;border-radius:8px}
+  .box{border:1px solid #000;border-radius:6px;padding:8px 10px;background:var(--blue-soft);font-size:13.5px;max-width:230px}
+  .box.r{background:var(--red-soft)}.box.g{background:var(--ok-soft)}
+  .arr{font-size:20px;color:var(--sub)}
+  code{background:#F1F5F9;padding:1px 4px;border-radius:3px;font-size:13px}
 </style>
 </head>
 <body>
-<div class="wrap">
+<header>
+  <h1>Remindly · D1 — Remove any profile (first one too) · change the default profile</h1>
+  <p>Base: released v2.24.0 · Design only — nothing is built until you approve and give the trigger · Request of 3-Dec-2026</p>
+</header>
+<main>
 
-<h1>Windows: choose the browser for Google sign-in, or copy the sign-in link</h1>
-<p class="lede">Today the sign-in window opens Google in the default browser by itself. This design lets you pick the browser, copy a link that works in any browser on this PC, and remember the choice for each profile.</p>
-<div class="meta">
-  <span class="tag blue">remindly-2.24.0.D1-design</span>
-  <span class="tag">02-Dec-2026</span>
-  <span class="tag">Windows only</span>
-  <span class="tag red">Design only — nothing built, nothing queued</span>
-</div>
+<div class="note"><b>Your request:</b> “I can remove any ID, even the default first profile. The first profile must not be locked, and the default profile can be changed.”</div>
 
-<h2>1. Why the link you copy today stops working</h2>
-<p>Found by reading <code>FirebaseAuth.SignInAsync</code> in the released code.</p>
-<div class="flow">
-  <div class="fb"><b>1. Remindly makes the link</b>The starting link holds a one-time check value and points back to Remindly on this PC (<code>127.0.0.1</code>).</div>
-  <div class="arr">→</div>
-  <div class="fb"><b>2. Default browser opens it</b>Remindly hands the link to Windows; you never see it.</div>
-  <div class="arr">→</div>
-  <div class="fb bad"><b>3. Google changes the address</b>The address bar now shows Google's own page address, tied to that browser's session. This is what you copy, and another browser rejects it.</div>
-  <div class="arr">→</div>
-  <div class="fb good"><b>What the design gives you</b>The link from step 1. It is not tied to a browser and works in any browser on this PC while Remindly waits (5 minutes).</div>
-</div>
-<div class="scroll"><table>
-<tr><th class="n">SrNo.</th><th>Fact in the code today</th><th>Effect for you</th></tr>
-<tr><td class="n">1</td><td>The link is opened with the Windows default handler, at once, when the window appears</td><td>No chance to choose a browser</td></tr>
-<tr><td class="n">2</td><td>The starting link is never shown or copied anywhere</td><td>The only link you can copy is Google's session-bound one</td></tr>
-<tr><td class="n">3</td><td>Remindly waits 5 minutes for the answer on this PC</td><td>The starting link stays usable for those 5 minutes, in any browser on this PC</td></tr>
-</table></div>
+<h2>1. What the code does today (read from v2.24.0)</h2>
+<table>
+<thead><tr><th class="n">SrNo.</th><th>Platform</th><th>Today</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td class="n">1</td><td>Windows</td><td>The first profile (id <code>default</code>) can never be removed — the Remove button is greyed with “The first profile cannot be removed.”</td><td><code>Profiles.Remove</code>, <code>ProfileHub.Remove</code>, <code>SettingsView.ProfilesSection</code></td></tr>
+<tr><td class="n">2</td><td>Windows</td><td>The profile of <i>this</i> window cannot be removed from itself (“Open another profile and remove this one from there”).</td><td><code>SettingsView</code></td></tr>
+<tr><td class="n">3</td><td>Windows</td><td>“Default” is hard-wired to the first profile: Start-menu icon / plain launch, the old Run entry, the tray-start fallback and a downgrade to a pre-profiles version all open <code>default</code>.</td><td><code>Program.cs</code>, <code>Profiles.AutostartIds</code>, <code>Profiles.Normalize</code></td></tr>
+<tr><td class="n">4</td><td>Windows</td><td>The first profile's data lives directly in the base folder (not under <code>profiles\</code>); the list always re-creates it if missing.</td><td><code>Profiles.FolderFor</code>, <code>Profiles.Normalize</code></td></tr>
+<tr><td class="n">5</td><td>Android</td><td>Any saved Google ID can be removed <b>except the active one</b> (“Switch to another account first”). There is no fixed first ID.</td><td><code>Accounts.remove</code>, <code>AccountsUi.kt</code></td></tr>
+</tbody></table>
 
-<h2>2. The screens</h2>
-<p>All inside the existing account window (step 1 of 3). The window title and the teal stripe show the profile, as today.</p>
-
-<div class="desk"><div class="wins">
-
-  <div>
-    <p class="lab">A · First sign-in on a profile: you choose before anything opens</p>
-    <div class="win">
-      <div class="stripe"></div>
-      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
-      <div class="pane">
-        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
-        <h4>Your reminders, everywhere</h4>
-        <p class="sub">Sign in with the same Google account used by Remindly on your phone. Remindly never asks for your Google password.</p>
-        <div class="grp">
-          <div class="lbl">OPEN GOOGLE SIGN-IN IN</div>
-          <div class="opt"><span class="radio"></span><span class="bico" style="background:#2B7CD3"></span>Microsoft Edge<span class="hint">Windows default</span></div>
-          <div class="opt"><span class="radio"></span><span class="bico" style="background:#E8B21A"></span>Google Chrome</div>
-          <div class="opt"><span class="radio on"></span><span class="bico" style="background:#F2642B"></span><b>Brave</b></div>
-          <div class="opt"><span class="radio"></span><span class="bico" style="background:#E0662B"></span>Mozilla Firefox</div>
-          <div class="opt"><span class="radio"></span><span class="bico" style="background:#fff"></span>Other program…<span class="hint">pick an .exe</span></div>
-        </div>
-        <div class="chk"><span class="box">✓</span>Use this browser for the “Work” profile from now on</div>
-        <div class="row">
-          <span class="btn p">Open sign-in</span>
-          <span class="btn">Copy sign-in link</span>
-          <span class="btn">Not now</span>
-        </div>
-        <p class="small">The list is the browsers Windows has registered on this PC.</p>
-      </div>
-    </div>
-  </div>
-
-  <div>
-    <p class="lab">B · Waiting: the link can be copied or opened elsewhere at any time</p>
-    <div class="win">
-      <div class="stripe"></div>
-      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
-      <div class="pane">
-        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
-        <h4>Choose your Google account</h4>
-        <div class="wait"><span class="spin"></span><span>Opened in <b>Brave</b>. Waiting for Google…</span><span class="timer">4:32</span></div>
-        <div class="msg ok">Sign-in link copied. Paste it into the address bar of any browser on this PC.</div>
-        <div class="row">
-          <span class="btn p">Copy sign-in link</span>
-          <span class="btn">Open in another browser ▾</span>
-          <span class="btn">Cancel</span>
-        </div>
-        <p class="small"><b>Copy the link from here</b>, not from the browser's address bar. The address shown in a browser belongs to that browser only.</p>
-        <p class="small">The link works on this PC only and for the time shown. It carries no password.</p>
-      </div>
-    </div>
-  </div>
-
-  <div>
-    <p class="lab">C · Next time on this profile: straight to the remembered browser</p>
-    <div class="win">
-      <div class="stripe"></div>
-      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
-      <div class="pane">
-        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
-        <h4>Choose your Google account</h4>
-        <div class="wait"><span class="spin"></span><span>Opened in <b>Brave</b> (your choice for “Work”). Waiting for Google…</span><span class="timer">4:58</span></div>
-        <div class="row">
-          <span class="btn">Copy sign-in link</span>
-          <span class="btn">Open in another browser ▾</span>
-          <span class="btn">Cancel</span>
-        </div>
-        <p class="small">“Open in another browser” also offers <b>Change the browser for this profile</b>.</p>
-      </div>
-    </div>
-  </div>
-
-  <div>
-    <p class="lab">D · The link ran out</p>
-    <div class="win">
-      <div class="stripe"></div>
-      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
-      <div class="pane">
-        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
-        <h4>The sign-in link has expired</h4>
-        <div class="msg warn">Google did not answer within 5 minutes. Nothing was changed. A link copied earlier no longer works.</div>
-        <div class="row">
-          <span class="btn p">Get a new link</span>
-          <span class="btn">Not now</span>
-        </div>
-        <p class="small">“Get a new link” returns to screen A with your browser already selected.</p>
-      </div>
-    </div>
-  </div>
-
-  <div>
-    <p class="lab">E · The chosen browser cannot be started</p>
-    <div class="win">
-      <div class="stripe"></div>
-      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
-      <div class="pane">
-        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
-        <h4>Choose your Google account</h4>
-        <div class="msg err">Brave could not be opened (it may have been removed). Nothing was opened instead.</div>
-        <div class="wait"><span class="spin"></span><span>The link is ready. Waiting for Google…</span><span class="timer">4:51</span></div>
-        <div class="row">
-          <span class="btn p">Copy sign-in link</span>
-          <span class="btn">Open in another browser ▾</span>
-          <span class="btn">Cancel</span>
-        </div>
-        <p class="small">Remindly does not fall back to the default browser on its own: you chose not to use it.</p>
-      </div>
-    </div>
-  </div>
-
-  <div>
-    <p class="lab">F · Settings → Account &amp; Sync: one row per profile</p>
-    <div class="win">
-      <div class="stripe"></div>
-      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Settings</span><span class="ctl">–▢✕</span></div>
-      <div class="pane">
-        <div class="steps">ACCOUNT &amp; SYNC</div>
-        <div class="setrow" style="margin-top:8px">Signed in as<span class="v">work.id@gmail.com</span></div>
-        <div class="setrow" style="margin-top:8px"><span><b>Sign-in browser</b><br><span style="font-size:13px;color:var(--ink3)">Used when this profile signs in to Google</span></span><span class="v">Brave</span><span class="btn">Change</span></div>
-        <p class="small">“Change” opens the same list as screen A, plus <b>Ask every time</b>. This is the only place in Settings where it appears.</p>
-      </div>
-    </div>
-  </div>
-
+<h2>2. Windows — Settings → Profiles</h2>
+<div class="pair">
+<div>
+<p class="cap before">BEFORE (v2.24.0)</p>
+<div class="win"><div class="tbar"><span>Remindly 2.24.0 — Home · Settings</span><span class="ctl">–▢✕</span></div>
+<div class="wbody sec">
+<h3>Profiles</h3><p class="lead">One window per Google ID on this PC. 3 of 5 in use.</p>
+<div class="prow"><div class="dot" style="background:#2563EB">H</div><div>
+<div class="pname">Home <span class="pill me">This window</span></div><div class="psub">first.id@gmail.com</div>
+<div class="acts"><span class="chk">☑ Start with Windows</span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn">Create desktop shortcut</span><span class="btn danger off">Remove</span></div></div></div>
+<div class="prow"><div class="dot" style="background:#C2410C">W</div><div>
+<div class="pname">Work</div><div class="psub">second.id@gmail.com · open</div>
+<div class="acts"><span class="chk">☐ Start with Windows</span><span class="btn">Bring to front</span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn danger">Remove</span></div></div></div>
+<div class="prow"><div class="dot" style="background:#15803D">F</div><div>
+<div class="pname">Family</div><div class="psub">third.id@gmail.com · closed</div>
+<div class="acts"><span class="chk">☐ Start with Windows</span><span class="btn">Open window</span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn danger">Remove</span></div></div></div>
+<div class="acts"><span class="btn prim">＋ Add profile…</span></div>
+<p class="foot">The first profile cannot be removed. Removing another profile closes its window, signs it out and moves its folder to profiles\_removed\, where it is kept for 30 days.</p>
 </div></div>
-<p class="cap">Browser names and colours are placeholders; the real list comes from this PC.</p>
-
-<h2>3. Rules</h2>
-<div class="scroll"><table>
-<tr><th class="n">SrNo.</th><th>Rule</th><th>Detail</th></tr>
-<tr><td class="n">1</td><td>Nothing opens until you press <b>Open sign-in</b> the first time</td><td>Once a browser is remembered for the profile, the window opens it directly (screen C)</td></tr>
-<tr><td class="n">2</td><td><b>Copy sign-in link</b> copies Remindly's own starting link</td><td>The same link the browser would have been given. Available before and during the wait</td></tr>
-<tr><td class="n">3</td><td>One attempt, one link, any number of browsers</td><td>You may paste it in two browsers; the first one that finishes signs the profile in, the other is ignored</td></tr>
-<tr><td class="n">4</td><td>The link works on this PC only</td><td>Google sends the answer back to Remindly on <code>127.0.0.1</code>. It cannot be used on a phone or another PC</td></tr>
-<tr><td class="n">5</td><td>The countdown is the real wait</td><td>5 minutes, as today. At 0:00 the link is dead and screen D offers a new one</td></tr>
-<tr><td class="n">6</td><td>The choice is remembered per profile</td><td>“Work” can use Brave while “Default” uses Edge. Stored in that profile's settings on this PC, not synced</td></tr>
-<tr><td class="n">7</td><td>A browser that cannot be started is never replaced silently</td><td>Screen E: the link stays ready, you copy it or pick another browser</td></tr>
-<tr><td class="n">8</td><td>The one-Google-ID-per-profile rule is unchanged</td><td>Whichever browser is used, the account check and the “already in use” panel run exactly as in 2.23.0</td></tr>
-<tr><td class="n">9</td><td>Android and macOS are not touched</td><td>Android signs in through Google's own account picker on the phone, with no browser link</td></tr>
-</table></div>
-
-<div class="flag"><b>⚑ Behaviour changes if this is built</b>
-<ol>
-<li>The account window no longer opens the default browser by itself on a profile's first sign-in; it waits for you to press <b>Open sign-in</b> (question 37).</li>
-<li>After a browser is remembered, the profile's sign-in opens in that browser, not in the Windows default.</li>
-<li>A new row “Sign-in browser” appears in Settings → Account &amp; Sync.</li>
-</ol></div>
-
-<h2>4. Three companions</h2>
-<div class="scroll"><table>
-<tr><th class="n">SrNo.</th><th>Companion</th><th>What it covers</th></tr>
-<tr><td class="n">1</td><td>Exception handling</td><td>Browser will not start (screen E) · clipboard is busy (“Could not copy, try again”, link also shown as selectable text) · the browser list cannot be read (only “Windows default” and “Other program…” are offered) · the waiting port cannot be opened (today's error, unchanged) · window closed during the wait (attempt cancelled, as today)</td></tr>
-<tr class="alt"><td class="n">2</td><td>Logging (<code>Log.Error</code>)</td><td>Every failure above, with the browser's name and path. The link itself is never written to the log</td></tr>
-<tr><td class="n">3</td><td>Tests + device checklist</td><td>Core tests for the rules that need no screen: which browsers are listed, how the start command is built, the remembered choice per profile, the countdown, “first answer wins”. Real browsers and real Google sign-in go on the device checklist</td></tr>
-</table></div>
-
-<h2>5. Cannot be checked off the PC</h2>
-<div class="note"><b>Unverified on device</b>
-<ol>
-<li>That Google accepts the starting link when it is pasted into a second browser. This is how this kind of sign-in is meant to work, but only a real sign-in on your PC proves it. <b>If it fails:</b> the fallback is “Open in another browser”, which hands the link to that browser directly.</li>
-<li>That Windows lists your custom browser as a registered browser. <b>If it is missing:</b> “Other program…” lets you point at its .exe.</li>
-<li>That every browser accepts a link as its start argument. Mainstream browsers do. <b>If one does not:</b> Copy sign-in link.</li>
-</ol></div>
-
-<h2>6. Open questions</h2>
-<p>Answer by number, or “defaults”. Questions 28 to 36 are closed with the defaults as built.</p>
-<div class="scroll"><table>
-<tr><th class="n">SrNo.</th><th>Question</th><th>Option a (recommended)</th><th>Option b</th><th>Option c</th></tr>
-<tr><td class="n">37</td><td>First sign-in on a profile</td><td class="rec">Show the choice and wait for <b>Open sign-in</b> (screen A)</td><td>Open the default browser at once as today, and offer Copy link and “another browser” while waiting</td><td>—</td></tr>
-<tr class="alt"><td class="n">38</td><td>Remember the browser</td><td class="rec">Per profile</td><td>One choice for the whole PC</td><td>Never remember, ask every time</td></tr>
-<tr><td class="n">39</td><td>What is offered</td><td class="rec">Browser list + “Other program…” + Copy sign-in link</td><td>Copy sign-in link only</td><td>Browser list only</td></tr>
-<tr class="alt"><td class="n">40</td><td>“Open in a private window” tick box</td><td class="rec">Leave out for now (Google's account picker already lets you choose the ID)</td><td>Add it for the browsers whose private-window switch is known</td><td>—</td></tr>
-<tr><td class="n">41</td><td>How long the link lives</td><td class="rec">5 minutes, as today, with <b>Get a new link</b></td><td>10 minutes</td><td>—</td></tr>
-<tr class="alt"><td class="n">42</td><td>Where to change it later</td><td class="rec">Settings → Account &amp; Sync row (screen F) and inside the sign-in window</td><td>Inside the sign-in window only</td><td>—</td></tr>
-</table></div>
-
-<h2>7. As built (3-Dec-2026, issue #40)</h2>
-<p>Approved with questions 37–42 answered “a”. Built as drawn; the differences are listed here.</p>
-<div class="scroll"><table>
-<tr><th class="n">SrNo.</th><th>Item</th><th>As built</th></tr>
-<tr><td class="n">1</td><td>“Other program…”</td><td>A button under the list, not a radio row. A picked program joins the list and is selected.</td></tr>
-<tr class="alt"><td class="n">2</td><td>Already signed in</td><td>The list is hidden behind “Sign in with another Google ID…”, so the account check stays the next step.</td></tr>
-<tr><td class="n">3</td><td>Copy sign-in link on screen A</td><td>Starts the wait without opening a browser and does not change the remembered choice.</td></tr>
-<tr class="alt"><td class="n">4</td><td>Change the browser for this profile…</td><td>Ends the waiting attempt and returns to the list with the tick box on; the next “Open sign-in” saves the new choice.</td></tr>
-<tr><td class="n">5</td><td>Clipboard busy</td><td>Tried three times; then the link is shown in a read-only box to select and copy.</td></tr>
-<tr class="alt"><td class="n">6</td><td>Settings row (screen F)</td><td>“Change” opens a menu: Ask every time, the browsers on this PC, Other program…</td></tr>
-<tr><td class="n">7</td><td>Not changed</td><td>The waiting time (5 minutes), the login check, one Google ID per profile, Android, macOS.</td></tr>
-</table></div>
-
 </div>
+<div>
+<p class="cap after">AFTER (proposed)</p>
+<div class="win"><div class="tbar"><span>Remindly — Home · Settings</span><span class="ctl">–▢✕</span></div>
+<div class="wbody sec">
+<h3>Profiles</h3><p class="lead">One window per Google ID on this PC. 3 of 5 in use.</p>
+<div class="prow"><div class="dot" style="background:#2563EB">H</div><div>
+<div class="pname">Home <span class="pill me">This window</span><span class="pill def">★ Default</span></div><div class="psub">first.id@gmail.com</div>
+<div class="acts"><span class="chk">☑ Start with Windows</span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn">Create desktop shortcut</span><span class="btn danger new">Remove</span></div></div></div>
+<div class="prow"><div class="dot" style="background:#C2410C">W</div><div>
+<div class="pname">Work</div><div class="psub">second.id@gmail.com · open</div>
+<div class="acts"><span class="chk">☐ Start with Windows</span><span class="btn">Bring to front</span><span class="btn new">★ Make default</span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn danger">Remove</span></div></div></div>
+<div class="prow"><div class="dot" style="background:#15803D">F</div><div>
+<div class="pname">Family</div><div class="psub">third.id@gmail.com · closed</div>
+<div class="acts"><span class="chk">☐ Start with Windows</span><span class="btn">Open window</span><span class="btn new">★ Make default</span><span class="btn">Rename</span><span class="btn">Colour</span><span class="btn danger">Remove</span></div></div></div>
+<div class="acts"><span class="btn prim">＋ Add profile…</span></div>
+<p class="foot new">Any profile can be removed, including the first and the one in this window. ★ Default is the profile the Start-menu icon opens. Removing a profile closes its window, signs it out and moves its folder to profiles\_removed\, kept for 30 days.</p>
+</div></div>
+</div>
+</div>
+<p class="psub">Red dashed outline = new or changed control. “★ Make default” shows on every profile that is not already the default.</p>
+
+<h2>3. Windows — removing the default profile (here: Home, also this window)</h2>
+<div class="pair">
+<div class="dlg"><div class="db">
+<h4>Remove the profile Home (first.id@gmail.com)?</h4>
+<p>Home is the <b>default profile</b> and this window. It will close, be signed out, and its folder will be kept in profiles\_removed\ for 30 days. The Google account and its cloud data are not touched.</p>
+<p style="margin-bottom:4px"><b>New default profile:</b></p>
+<div class="radio"><i class="on"></i> Work · second.id@gmail.com</div>
+<div class="radio"><i></i> Family · third.id@gmail.com</div>
+<p class="psub" style="margin-top:10px">After removing, the new default opens in place of this window.</p>
+</div><div class="dact"><span class="btn">Cancel</span><span class="btn danger">Remove Home</span></div></div>
+<div class="dlg"><div class="db">
+<h4>Remove the profile Home?</h4>
+<p>Home is the <b>only profile</b> on this PC. Removing it signs it out and keeps its folder in profiles\_removed\ for 30 days.</p>
+<p>Remindly then starts again with one new empty profile called “Profile”, not signed in.</p>
+</div><div class="dact"><span class="btn">Cancel</span><span class="btn danger">Remove and start empty</span></div></div>
+</div>
+<p class="psub">Left: more than one profile (default must move). Right: last profile left (decision 4 below).</p>
+
+<h2>4. Windows — profile menu (title-bar chip)</h2>
+<div class="pair">
+<div><p class="cap before">BEFORE</p>
+<div class="menu">
+<div class="mi"><span class="dot" style="background:#2563EB;width:22px;height:22px;font-size:11px">H</span><span>Home<br><span class="s">this window</span></span><span></span></div>
+<div class="mi"><span class="dot" style="background:#C2410C;width:22px;height:22px;font-size:11px">W</span><span>Work<br><span class="s">second.id@gmail.com · open</span></span><span></span></div>
+<div class="mi"><span class="dot" style="background:#15803D;width:22px;height:22px;font-size:11px">F</span><span>Family<br><span class="s">third.id@gmail.com · closed</span></span><span></span></div>
+</div></div>
+<div><p class="cap after">AFTER</p>
+<div class="menu">
+<div class="mi"><span class="dot" style="background:#2563EB;width:22px;height:22px;font-size:11px">H</span><span>Home<br><span class="s">this window</span></span><span></span></div>
+<div class="mi"><span class="dot" style="background:#C2410C;width:22px;height:22px;font-size:11px">W</span><span>Work<br><span class="s">second.id@gmail.com · open · default</span></span><span class="star">★</span></div>
+<div class="mi"><span class="dot" style="background:#15803D;width:22px;height:22px;font-size:11px">F</span><span>Family<br><span class="s">third.id@gmail.com · closed</span></span><span></span></div>
+</div></div>
+</div>
+
+<h2>5. Windows — which profile opens (flow)</h2>
+<div class="flow">
+<div class="box">Start-menu icon / old shortcut / plain <code>Remindly.exe</code> (no <code>--profile</code>)</div><span class="arr">→</span>
+<div class="box g">Read <code>profiles.json</code> → <b>defaultProfile</b> field</div><span class="arr">→</span>
+<div class="box">Profile exists? <b>Yes</b> → open it</div><span class="arr">→</span>
+<div class="box r">No / missing field → first profile in the list (and write it back as the default)</div>
+</div>
+<div class="flow" style="margin-top:10px">
+<div class="box"><code>--profile work</code> (profile shortcut)</div><span class="arr">→</span><div class="box">Opens Work — unchanged</div>
+<span class="arr">|</span>
+<div class="box">Start with Windows, nothing ticked</div><span class="arr">→</span><div class="box g">Starts the <b>default</b> profile (was: always the first)</div>
+</div>
+
+<h2>6. Android — Settings → Google Account sheet</h2>
+<div class="pair">
+<div><p class="cap before">BEFORE — active ID has no Remove</p>
+<div class="phone"><div class="pbar">12:03 · Remindly</div><div class="scr"><div class="sheet"><div class="grab"></div>
+<b>Google IDs on this phone</b> <span class="psub">· 3 of 5</span>
+<div class="acc"><span class="dot" style="background:#2563EB">H</span><span>Home · active<br><span class="s">first.id@gmail.com</span></span><span>⋮</span></div>
+<div class="acc"><span class="dot" style="background:#C2410C">W</span><span>Work<br><span class="s">second.id@gmail.com · paused</span></span><span>⋮</span></div>
+<div class="acc"><span class="dot" style="background:#15803D">F</span><span>Family<br><span class="s">third.id@gmail.com · paused</span></span><span>⋮</span></div>
+<div class="mm"><div>Rename</div></div>
+</div></div></div></div>
+<div><p class="cap after">AFTER — active ID can be removed too</p>
+<div class="phone"><div class="pbar">12:03 · Remindly</div><div class="scr"><div class="sheet"><div class="grab"></div>
+<b>Google IDs on this phone</b> <span class="psub">· 3 of 5</span>
+<div class="acc"><span class="dot" style="background:#2563EB">H</span><span>Home · active<br><span class="s">first.id@gmail.com</span></span><span>⋮</span></div>
+<div class="acc"><span class="dot" style="background:#C2410C">W</span><span>Work<br><span class="s">second.id@gmail.com · paused</span></span><span>⋮</span></div>
+<div class="acc"><span class="dot" style="background:#15803D">F</span><span>Family<br><span class="s">third.id@gmail.com · paused</span></span><span>⋮</span></div>
+<div class="mm"><div>Rename</div><div style="color:#B91C1C;outline:2px dashed #B91C1C;outline-offset:-3px">Remove from this phone</div></div>
+</div></div></div>
+<p class="psub">Confirm sheet: “Remove Home? It is the active ID. Remindly switches to <b>Work</b> first, then backs Home's data up and removes it.” (switch target picker when 3+ IDs).</p></div>
+</div>
+<p class="psub">Sheet starts at 25% from the top (house clearance rule). Android has no “default” beyond the active ID — the app opens on whichever ID was last active (decision 6).</p>
+
+<h2>7. Behaviour changes <span class="flag">⚑</span></h2>
+<table><thead><tr><th class="n">SrNo.</th><th>Change</th></tr></thead><tbody>
+<tr><td class="n">1</td><td><span class="flag">⚑</span> Windows: the first profile gets a Remove button; its data files in the base folder are moved to <code>profiles\_removed\default-&lt;date&gt;</code> (shared files — <code>profiles.json</code>, <code>updates\</code>, logs — stay).</td></tr>
+<tr><td class="n">2</td><td><span class="flag">⚑</span> Windows: the Start-menu icon and plain launch open the <b>default</b> profile, not always the first.</td></tr>
+<tr><td class="n">3</td><td><span class="flag">⚑</span> Windows: a profile can be removed from its own window; that window closes and the default opens.</td></tr>
+<tr><td class="n">4</td><td><span class="flag">⚑</span> Windows: after the first profile is removed, going back to a version older than profiles (pre-2.23) would open an empty window. The version picker will warn before such a downgrade.</td></tr>
+<tr><td class="n">5</td><td><span class="flag">⚑</span> Android: the active Google ID can be removed; the app switches to another saved ID first.</td></tr>
+</tbody></table>
+
+<h2>8. Decisions needed — reply by number (or “defaults”)</h2>
+<table><thead><tr><th class="n">SrNo.</th><th>Question</th><th>a (recommended)</th><th>b</th><th>c</th></tr></thead><tbody>
+<tr><td class="n">1</td><td>Where is “Make default” offered?</td><td>Settings → Profiles row button <b>and</b> a ★ marker in the profile menu</td><td>Settings only</td><td>Also a right-click item in the tray</td></tr>
+<tr><td class="n">2</td><td>When the default profile is removed, which becomes default?</td><td>Ask in the Remove dialog, first remaining profile pre-selected</td><td>Silently the first remaining profile</td><td>—</td></tr>
+<tr><td class="n">3</td><td>Removing the profile of <i>this</i> window</td><td>Allowed: window closes, default profile opens</td><td>Keep today's rule (remove from another window)</td><td>—</td></tr>
+<tr><td class="n">4</td><td>Removing the <b>last</b> remaining profile</td><td>Allowed: data set aside, Remindly restarts with one new empty profile “Profile”</td><td>Not allowed — at least one profile always stays</td><td>—</td></tr>
+<tr><td class="n">5</td><td>Order of the list</td><td>Keep the order profiles were added; default marked with ★</td><td>Default always moves to the top</td><td>—</td></tr>
+<tr><td class="n">6</td><td>Android scope</td><td>Include: active ID removable (switch first, then remove)</td><td>Windows only this time</td><td>Android also gets a “default ID opened at launch” setting</td></tr>
+<tr><td class="n">7</td><td>The removed first profile's folder</td><td>Same rule as others: kept 30 days in <code>profiles\_removed\</code></td><td>Deleted at once</td><td>—</td></tr>
+<tr><td class="n">8</td><td>Delivery</td><td>One PR via GHPR, title <code>cld-…</code>, version from the PR title (feature → 2.25.0)</td><td>Separate PRs for Windows and Android</td><td>—</td></tr>
+</tbody></table>
+
+<h2>9. Verification plan (after approval and trigger)</h2>
+<table><thead><tr><th class="n">SrNo.</th><th>Check</th><th>Kind</th></tr></thead><tbody>
+<tr><td class="n">1</td><td><code>ProfilesTests</code>: remove <code>default</code> allowed; default moves; missing default field falls back to first; last-profile removal yields one fresh profile; <code>Normalize</code> no longer re-creates <code>default</code>.</td><td>Automated (CI)</td></tr>
+<tr><td class="n">2</td><td>Class-wide gate: no code path may assume <code>Profiles.DefaultId</code> means “the profile to open” — a test scans call sites of <code>DefaultId</code> outside folder/lock naming.</td><td>Automated (CI)</td></tr>
+<tr><td class="n">3</td><td>Android unit test: <code>withAccountRemoved</code> on the active ID after a switch; refuse while a switch is busy.</td><td>Automated (CI)</td></tr>
+<tr><td class="n">4</td><td>Device: remove Home on a PC with 3 profiles → Work opens from the Start menu; old Start-with-Windows entry starts Work.</td><td>Device checklist</td></tr>
+<tr><td class="n">5</td><td>Device: phone — remove the active ID → app switches, data backup appears in Backup &amp; Restore.</td><td>Device checklist</td></tr>
+</tbody></table>
+</main>
 </body>
 </html>

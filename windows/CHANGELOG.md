@@ -4,7 +4,7 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
-## 2.26.0 — Choose the browser for Google sign-in (03-Dec-2026)
+## 2.28.0 — Choose the browser for Google sign-in (03-Dec-2026)
 
 ### New
 - **Open Google sign-in in…** The account window lists the browsers on this PC (the Windows default first) and
@@ -19,6 +19,65 @@ section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes 
 - On a profile's first sign-in the browser no longer opens by itself.
 - A chosen browser that cannot be started is reported; the default browser is not opened in its place.
 
+## 2.27.1 — phone and PC stay in step (03-Dec-2026)
+
+### Fixed
+- **A change on your phone reaches the PC within seconds**, whatever the two clocks say. The PC now listens
+  to the cloud live, like the phone does. Before, it asked every 15 seconds for "anything newer than the
+  newest change I have seen" and so skipped a phone change that carried an earlier time.
+- **A change on the PC is no longer undone when the phone app starts.** The phone stops uploading every
+  record at start-up, and when the cloud does end up with an older copy than the PC has, the PC sends its
+  copy again.
+- **An edit wins even when that device's clock is behind** the device that changed the record before it
+  (both apps).
+- **One record the cloud refuses no longer holds the others back.** Settings → Account & Sync says how
+  many were refused and why.
+
+### Changed
+- **Settings → Account & Sync** shows **Live updates: connected** or **not connected**. While they are
+  not connected, Remindly still checks the cloud every 15 seconds and re-reads everything every
+  10 minutes, and whenever you press **Sync now**.
+- Uploads go through Firestore's commit call (the earlier call was refused by Firestore's test server
+  whenever an existing record was updated).
+
+### Still not synced
+- Cities, chains and products stay on each device.
+
+## 2.27.0 — Separate Update and Downgrade windows (03-Dec-2026)
+
+### New
+- **Update window.** It lists only versions newer than the one you run, with the filters **All**, **New Release** and
+  **Beta Updates**; each filter shows how many versions it holds and the newest release is already chosen. The
+  **Update to vx.y.z** button at the top right and **Settings → Updates → Update…** open it.
+- **Downgrade window.** It lists only older versions, with **All Older Version**, **Old Beta Version** and
+  **Old Release Version**. Only **Settings → Updates → Downgrade…** opens it.
+
+### Changed
+- **Version history is now two windows.** Updating and going back are separate, so an older version never shows up
+  where you look for an update.
+- **Fewer questions for a release, more for a step back.** A release update installs once you press
+  **Update to vx.y.z**. A beta asks once more, and a downgrade always asks. Your data is backed up first, as before.
+
+
+## 2.26.0 — Remove any profile; choose the default profile (03-Dec-2026)
+
+### New
+- **★ Make default** in Settings → Profiles. The default profile is the one the Start-menu icon, an old shortcut
+  and Windows start-up open. The profile menu marks it with ★ and Settings shows a **★ Default** label.
+
+### Changed
+- **Any profile can be removed**, the first one too. Its folder is kept for 30 days in `profiles\_removed\`,
+  exactly like the others. The Google account and its cloud data are not touched.
+- **The profile of this window can be removed** from its own Settings: the window closes and the default profile opens.
+- **Removing the default profile** asks which profile becomes the default (the first other one is pre-selected).
+- **Removing the last profile** starts Remindly again with one new empty profile called "Profile", not signed in.
+- A desktop shortcut of the first profile now always opens that profile, even when another profile is the default.
+
+### Good to know
+- Going back to a version older than 2.26.0 after removing the first profile, or with another profile as the
+  default, opens the first profile from the Start menu again. The version picker says so before it changes version.
+- Android: the active Google ID can now be removed too. The phone signs out of it, keeps a backup of its data,
+  removes it and switches to the ID you choose.
 ## 2.25.0 — Share and copy a task list (03-Dec-2026)
 
 ### New

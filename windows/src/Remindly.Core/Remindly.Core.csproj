@@ -9,6 +9,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Remindly.Core.Tests" />
+    <!-- Cloud sync listens to Firestore live (the Listen call the Android SDK uses), so a phone change arrives
+         whatever its timestamp. Same package and version as the 1.0.1 build in windows-earlier/. -->
+    <PackageReference Include="Google.Cloud.Firestore.V1" Version="4.4.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 

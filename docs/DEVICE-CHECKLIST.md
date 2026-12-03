@@ -3,6 +3,26 @@
 Everything below is code- and unit-test-verified but has NEVER run on a real phone.
 Order chosen so the urgent OEM fix is proven first. Tick each ☐; anything odd → screenshot + Error Logs.
 
+## Z. PHONE AND PC STAY IN STEP (2.27.1, issue #23) — one phone + one Windows PC, same Google ID
+
+Code- and test-verified (engine against an in-memory Firestore and the Firestore emulator; Android rules in
+`SyncRulesTest` / `SyncStampsStoreTest`). The Firestore listeners on a real phone and production rules are
+not covered by any automated test.
+
+Z1 ☐ Settings → Account & Sync on the PC reads **Live updates: connected**. Edit a task on the phone:
+      it changes on the PC within a few seconds, without Sync now.
+Z2 ☐ Force-stop the phone app. On the PC tick a task and wait for "Up to date". Open the phone app.
+      EXPECT: ticked on the phone, and STILL ticked on the PC a minute later (2.16.0–2.24.0: the phone
+      put its open copy back).
+Z3 ☐ Phone in flight mode: edit task A on the phone. On the PC edit task B. Phone back online.
+      EXPECT: both edits on both devices; neither undone.
+Z4 ☐ Set the PC clock two minutes ahead, edit a task on the PC, then edit the same task on the phone:
+      the phone's later edit wins on both devices. Restore the clock.
+Z5 ☐ Unplug the PC's network: "Live updates: not connected"; plug it back — "connected" again
+      without restarting Remindly.
+Z6 ☐ Change a phone preference with the PC's Remindly closed; open the PC: the preference is not
+      reverted on the phone, and task lists edited on the PC meanwhile survive.
+
 ## A. THE OEM CALL-LOG FIX (v1.86 N26) — run on Redmi/MI/Vivo first, then Samsung
 
 A1 ☐ FRESH INSTALL on a Redmi/Vivo with a long missed-call history: install v1.86 clean,
@@ -358,7 +378,7 @@ PF22 ☐ Close everything. Open %LOCALAPPDATA%\Remindly\profiles.json in Notepad
       profiles.json.broken-… is beside it; no data lost in any profile.
 PF23 ☐ Run: Remindly.exe --profile nothere. EXPECT: a message that the profile does not exist; nothing starts.
 
-## SB. SIGN-IN BROWSER (2.26.0, issue #40) — Windows, needs two browsers (e.g. Edge = default, and your custom one)
+## SB. SIGN-IN BROWSER (2.28.0, issue #40) — Windows, needs two browsers (e.g. Edge = default, and your custom one)
 
 Automated: the browser list and its order, the remembered choice, the start command (the link as one argument,
 nothing else allowed), the countdown, "a request that is not Google's answer is ignored", and expiry. NOT automated:
@@ -798,3 +818,20 @@ For every persisted change below: act → verify → save/close and reopen → v
 - ☐ Sync create/rename/delete between two devices, including a device with older preferences. No duplicate lists or resurrected deleted lists; tasks retain their reminder state.
 - ☐ Global Lists before tasks and Tasks Inherit/On/Off all round-trip. Classic mode retains tasks and lists; switch back to lists-first and verify membership. Discard/reset preferences retain lists.
 - ☐ Share a task into the app. Home asks to choose a list; opening a list prefills the task editor there. Dismiss clears the pending share. Existing Tasks shared inbox is accessible.
+
+# D1 — Any profile removable, default profile changeable (2.26.0, 3-Dec-2026)
+
+Code- and unit-test-verified (Windows Core tests + gate, Android unit test, UI smoke test in CI); everything below is device-only.
+
+| SrNo. | Platform | Step | Expect |
+|---|---|---|---|
+| 1 | Windows | Three profiles (Home = first, Work, Family). Settings → Profiles on Work → **★ Make default** on Family. | Family shows **★ Default**; the profile menu shows ★ beside Family. |
+| 2 | Windows | Close all windows; click the Start-menu Remindly icon. | Family opens (not Home). |
+| 3 | Windows | Desktop shortcut created for Home before step 1 → double-click. | Home opens (the shortcut names it exactly). |
+| 4 | Windows | From Work: Remove **Family** (the default) → pick Work as new default. | Family closes; folder in `profiles\_removed\family-<date>`; Work shows ★ Default. |
+| 5 | Windows | From Home's own window: Remove **Home**. | Home closes; Work (default) comes to the front; Home's files are in `profiles\_removed\default-<date>`; `profiles.json`, `updates\`, `profiles\` stay in `%LOCALAPPDATA%\Remindly`. |
+| 6 | Windows | Remove Work from its own window (last profile). | Remindly reopens with one empty profile "Profile", not signed in. |
+| 7 | Windows | Ticked Start with Windows on no profile but the Run entry exists → sign out / in to Windows. | The default profile starts in the tray. |
+| 8 | Windows | Settings → Updates → choose 2.25.0 after step 5. | The confirmation warns that the first profile was removed and the Start menu opens an empty profile. |
+| 9 | Android | Two IDs saved, Home active → ⋮ on Home → Remove from this phone → choose Work → Remove. | Signed out of Home, backup listed in Backup & Restore → set-aside data, Home gone, phone switches to Work (chooser only if Google asks). |
+| 10 | Android | Only one ID saved, active → Remove. | Phone stays on "This phone, no account"; backup kept. |

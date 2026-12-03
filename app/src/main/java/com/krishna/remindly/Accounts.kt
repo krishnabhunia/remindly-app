@@ -277,6 +277,16 @@ fun isDailyBackupOf(name: String, folder: String): Boolean {
 fun withAccountRemoved(file: AccountsFile, uid: String): AccountsFile =
     if (uid == file.active) file else file.copy(accounts = file.accounts.filter { it.uid != uid })
 
+/**
+ * Design D1 (2.24.0): the active ID can be removed too. It stops being active first (signed out, its data back in its
+ * own folder), is removed like any paused ID, and then the phone switches to [wanted] if it is still saved, else to the
+ * first other saved ID. Null = no other ID is left: the phone stays on "This phone, no account".
+ */
+fun accountAfterRemoving(file: AccountsFile, uid: String, wanted: String? = null): SavedAccount? {
+    val others = file.accounts.filter { it.uid != uid }
+    return others.firstOrNull { it.uid == wanted } ?: others.firstOrNull()
+}
+
 /** The second value says why the name cannot be used, or is null. */
 fun withAccountRenamed(file: AccountsFile, uid: String, name: String?): Pair<AccountsFile, String?> {
     val clean = (name ?: "").trim().replace(Regex("\\s+"), " ").take(20)
@@ -799,6 +809,27 @@ object Accounts {
             Logger.e(app, "ACCOUNT", null, "removed ${shortEmail(account.email)} from this phone (its data was set aside first)")
             null
         }.getOrElse { Logger.e(app, "ACCOUNT", it, "remove failed"); "The account could not be removed: ${it.message}" }
+    }
+
+    /**
+     * "Remove from this phone" on the ACTIVE account (D1): sign out of it (its data goes back to its own folder),
+     * remove it with a backup exactly like a paused account, then switch to [switchTo] (or the first other saved ID).
+     * Returns why not, or null when it is gone. A switch that Google cannot do silently opens the chooser as usual.
+     */
+    fun removeActive(context: Context, uid: String, switchTo: String?): String? {
+        val app = context.applicationContext
+        val file = state.value
+        val account = findAccount(file, uid) ?: return "That account is no longer saved on this phone."
+        if (uid != file.active) return remove(app, uid)
+        if (busy.value) return "A switch is under way. Try again when it has finished."
+        val next = accountAfterRemoving(file, uid, switchTo)
+        if (!signOutActive(app)) return notice.value ?: "Could not sign out of ${account.name}. Nothing was removed."
+        // Signing out drops an ID that never held anything; then there is nothing left to remove.
+        val problem = if (findAccount(state.value, uid) == null) null else remove(app, uid)
+        if (problem != null) return "Signed out of ${account.name}, but it was not removed: $problem"
+        Logger.e(app, "ACCOUNT", null, "removed the active account ${shortEmail(account.email)}; next: ${next?.let { shortEmail(it.email) } ?: "no account"}")
+        if (next != null && findAccount(state.value, next.uid) != null) switchTo(app, next.uid)
+        return null
     }
 
     fun rename(context: Context, uid: String, name: String): String? {

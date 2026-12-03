@@ -1,4 +1,4 @@
-# Remindly 2.26.0 — 3 Dec 2026
+# Remindly 2.28.0 — 3 Dec 2026
 
 **Windows: choose the browser for Google sign-in, or copy a sign-in link that works in any browser.**
 
@@ -11,7 +11,20 @@
 - **Unchanged:** the login check, one Google ID per profile, and Android and macOS.
 - **Limitation:** the link works on this PC only, because Google sends its answer back to Remindly on this PC.
 
-Implementation: [Issue #40](https://github.com/krishnabhunia/remindly-app/issues/40) · design `docs/design/remindly-2.24.0.D1-design.html`.
+Implementation: [Issue #40](https://github.com/krishnabhunia/remindly-app/issues/40) · design `docs/design/remindly-2.24.0.D1-sign-in-browser-design.html`.
+
+---
+
+# Remindly 2.27.0 — 3 Dec 2026
+
+**Windows: updating and downgrading are two separate windows.**
+
+- **New — Update window (Windows):** only versions newer than the one you run; filters All, New Release and Beta Updates, with counts; the newest release is already chosen. The "Update to vx.y.z" button and Settings → Updates → Update… open it.
+- **New — Downgrade window (Windows):** only older versions; filters All Older Version, Old Beta Version and Old Release Version. Only Settings → Updates → Downgrade… opens it.
+- **Changed — Windows:** a release update installs without a question; a beta asks once more; a downgrade always asks. The data backup before a change is unchanged.
+- **Unchanged:** the Android app. Its Update and Downgrade screens come in a separate release.
+
+Implementation: design UD1 (2 Dec 2026).
 
 ---
 
