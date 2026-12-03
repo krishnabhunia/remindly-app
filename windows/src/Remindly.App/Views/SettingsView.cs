@@ -84,6 +84,11 @@ public sealed class SettingsView : ScrollViewer, IPage
                     (cloud.SignedIn && !cloud.LinkedToSignedIn ? " — a different Google ID is signed in, so nothing syncs until the account is checked." : ".")));
             else if (cloud.SignedIn)
                 sync.Children.Add(Ui.Sub("This PC's data is not linked to a Google ID yet. Open Account / Setup to check the account; nothing syncs until then."));
+            if (cloud.SignedIn && current is { Enabled: true })
+                sync.Children.Add(Ui.Sub(current.Live
+                    ? "Live updates: connected — a change on your phone arrives here within seconds."
+                    : "Live updates: not connected" + (string.IsNullOrEmpty(current.LiveError) ? "" : " (" + current.LiveError + ")") +
+                      " — Remindly keeps checking the cloud and re-reads everything every 10 minutes until they are back."));
             if (current?.Status == Remindly.Core.Sync.CloudStatus.Syncing)
                 sync.Children.Add(new ProgressBar { Value = current.Progress, Maximum = 100, Height = 6, Margin = new Thickness(0, 8, 0, 8) });
             sync.Children.Add(Ui.Row(

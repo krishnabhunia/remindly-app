@@ -3,6 +3,26 @@
 Everything below is code- and unit-test-verified but has NEVER run on a real phone.
 Order chosen so the urgent OEM fix is proven first. Tick each ☐; anything odd → screenshot + Error Logs.
 
+## Z. PHONE AND PC STAY IN STEP (2.27.1, issue #23) — one phone + one Windows PC, same Google ID
+
+Code- and test-verified (engine against an in-memory Firestore and the Firestore emulator; Android rules in
+`SyncRulesTest` / `SyncStampsStoreTest`). The Firestore listeners on a real phone and production rules are
+not covered by any automated test.
+
+Z1 ☐ Settings → Account & Sync on the PC reads **Live updates: connected**. Edit a task on the phone:
+      it changes on the PC within a few seconds, without Sync now.
+Z2 ☐ Force-stop the phone app. On the PC tick a task and wait for "Up to date". Open the phone app.
+      EXPECT: ticked on the phone, and STILL ticked on the PC a minute later (2.16.0–2.24.0: the phone
+      put its open copy back).
+Z3 ☐ Phone in flight mode: edit task A on the phone. On the PC edit task B. Phone back online.
+      EXPECT: both edits on both devices; neither undone.
+Z4 ☐ Set the PC clock two minutes ahead, edit a task on the PC, then edit the same task on the phone:
+      the phone's later edit wins on both devices. Restore the clock.
+Z5 ☐ Unplug the PC's network: "Live updates: not connected"; plug it back — "connected" again
+      without restarting Remindly.
+Z6 ☐ Change a phone preference with the PC's Remindly closed; open the PC: the preference is not
+      reverted on the phone, and task lists edited on the PC meanwhile survive.
+
 ## A. THE OEM CALL-LOG FIX (v1.86 N26) — run on Redmi/MI/Vivo first, then Samsung
 
 A1 ☐ FRESH INSTALL on a Redmi/Vivo with a long missed-call history: install v1.86 clean,

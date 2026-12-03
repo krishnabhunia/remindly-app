@@ -70,9 +70,11 @@ public sealed class AppState
         for (int k = 0; k < Data.Items.Count; k++) byId[Data.Items[k].Id] = k;
         foreach (var raw in items)
         {
-            var item = raw with { UpdatedAt = now };
-            if (byId.TryGetValue(item.Id, out var idx)) Data.Items[idx] = item;
-            else { Data.Items.Add(item); byId[item.Id] = Data.Items.Count - 1; }
+            // The stamp always rises above the version being replaced (which may have come from a phone whose
+            // clock is ahead), so an edit made here is the newer copy on every device.
+            if (byId.TryGetValue(raw.Id, out var idx))
+                Data.Items[idx] = raw with { UpdatedAt = CloudWire.NextStamp(now, Data.Items[idx].UpdatedAt) };
+            else { Data.Items.Add(raw with { UpdatedAt = now }); byId[raw.Id] = Data.Items.Count - 1; }
         }
         Commit();
     }
@@ -120,7 +122,7 @@ public sealed class AppState
             // Keep a cloud tombstone but hide it from this device's Bin.
             var now = Now;
             int i = Data.Items.FindIndex(x => x.Id == item.Id);
-            if (i >= 0) Data.Items[i] = item with { DeletedAt = now, UpdatedAt = now };
+            if (i >= 0) Data.Items[i] = item with { DeletedAt = now, UpdatedAt = CloudWire.NextStamp(now, Data.Items[i].UpdatedAt) };
             Data.Settings = Data.Settings with
             {
                 CloudHiddenDeletedItemIds = Data.Settings.CloudHiddenDeletedItemIds.Append(item.Id).Distinct().ToList()
@@ -139,8 +141,8 @@ public sealed class AppState
     public void UpsertCall(CallReminder c)
     {
         Data.Calls ??= new();
-        var rec = c with { UpdatedAt = Now };
         int idx = Data.Calls.FindIndex(x => x.Id == c.Id);
+        var rec = c with { UpdatedAt = CloudWire.NextStamp(Now, idx >= 0 ? Data.Calls[idx].UpdatedAt : 0) };
         if (idx >= 0) Data.Calls[idx] = rec; else Data.Calls.Add(rec);
         Commit();
     }
@@ -160,7 +162,7 @@ public sealed class AppState
         {
             var now = Now;
             Data.Calls = (Data.Calls ?? new()).Select(x => x.Id == c.Id
-                ? x with { DeletedAt = now, UpdatedAt = now } : x).ToList();
+                ? x with { DeletedAt = now, UpdatedAt = CloudWire.NextStamp(now, x.UpdatedAt) } : x).ToList();
             Data.Settings = Data.Settings with
             {
                 CloudHiddenDeletedCallIds = Data.Settings.CloudHiddenDeletedCallIds.Append(c.Id).Distinct().ToList()
@@ -184,8 +186,8 @@ public sealed class AppState
         var now = Now;
         var items = Data.Items.Where(x => x.DeletedAt != null).Select(x => x.Id).ToList();
         var calls = (Data.Calls ?? new()).Where(x => x.DeletedAt != null).Select(x => x.Id).ToList();
-        Data.Items = Data.Items.Select(x => x.DeletedAt != null ? x with { UpdatedAt = now, DeletedAt = now } : x).ToList();
-        Data.Calls = (Data.Calls ?? new()).Select(x => x.DeletedAt != null ? x with { UpdatedAt = now, DeletedAt = now } : x).ToList();
+        Data.Items = Data.Items.Select(x => x.DeletedAt != null ? x with { UpdatedAt = CloudWire.NextStamp(now, x.UpdatedAt), DeletedAt = now } : x).ToList();
+        Data.Calls = (Data.Calls ?? new()).Select(x => x.DeletedAt != null ? x with { UpdatedAt = CloudWire.NextStamp(now, x.UpdatedAt), DeletedAt = now } : x).ToList();
         Data.Settings = Data.Settings with
         {
             CloudHiddenDeletedItemIds = Data.Settings.CloudHiddenDeletedItemIds.Concat(items).Distinct().ToList(),
@@ -301,9 +303,11 @@ public sealed class AppState
 
     public void UpsertShop(Shop s)
     {
-        var rec = s with { UpdatedAt = Now };
-        if (rec.IsDefault) Data.Shops = Data.Shops.Select(x => x.Id != rec.Id && x.IsDefault ? x with { IsDefault = false, UpdatedAt = Now } : x).ToList();
+        var now = Now;
+        if (s.IsDefault) Data.Shops = Data.Shops.Select(x => x.Id != s.Id && x.IsDefault
+            ? x with { IsDefault = false, UpdatedAt = CloudWire.NextStamp(now, x.UpdatedAt) } : x).ToList();
         int idx = Data.Shops.FindIndex(x => x.Id == s.Id);
+        var rec = s with { UpdatedAt = CloudWire.NextStamp(now, idx >= 0 ? Data.Shops[idx].UpdatedAt : 0) };
         if (idx >= 0) Data.Shops[idx] = rec; else Data.Shops.Add(rec);
         Commit();
     }

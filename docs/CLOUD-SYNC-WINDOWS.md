@@ -47,8 +47,11 @@ Windows Data Protection API on the signed-in user's Windows profile.
 
 - Windows reads Firestore **before** writing, then merges records by stable ID and
   `updatedAt`. A newer phone record wins over an older PC record and vice versa.
-- Writes use Firestore update-time preconditions to avoid clobbering concurrent phone edits;
-  a failed precondition is retried on the next sync cycle.
+- Writes go through `documents:commit` with an update-time precondition in the request body
+  ("still at the commit time this PC read", or "does not exist yet" for a new record), so a
+  concurrent phone edit is never overwritten blindly. A write whose precondition fails is
+  skipped, not forced: the newer cloud copy arrives and the next cycle decides by the stamps.
+  One record the cloud refuses (rules, size) no longer stops the others; Settings shows the count.
 - The `json/updatedAt/schemaVer` envelope matches Android schema 71.
   Unknown Android-only record fields are preserved on Windows writes.
 - Soft-delete `deletedAt` tombstones are included. The local file and initial backup remain.
@@ -56,10 +59,28 @@ Windows Data Protection API on the signed-in user's Windows profile.
   entries in that PC's Bin while retaining deletion tombstones for Android. Android's
   own retention and Bin behavior are unchanged; an individual permanently deleted
   record can remain visible in the Android Bin until its normal expiry.
-- Synchronization runs at startup and approximately every 15 seconds while signed in,
-  opted in and online. After the initial full snapshot it queries only documents whose
-  `updatedAt` advanced, with a full reconciliation at most once a day. It can be
-  retried manually. Firestore use is subject to the Firebase project's quotas/billing.
+- **How Windows learns what the cloud holds (since 2.27.1, issue #23).** A live Firestore
+  listener (the gRPC `Listen` call the Android SDK's snapshot listeners use) keeps a copy of
+  `items`, `calls`, `places`, `shops` and `settings/app`. Every change arrives within seconds,
+  **whatever `updatedAt` the writing device stamped on it** — including a phone that put an
+  older copy back. Settings → Account & Sync shows **Live updates: connected / not connected**.
+- **When the listener is not connected** (offline, a firewall that blocks gRPC): every
+  15 seconds Windows asks for documents whose `updatedAt` is above the newest stamp it has seen,
+  and every 10 minutes — and on **Sync now** — it reads everything again. The quick query cannot
+  see a change stamped at or below that mark (that was 2.16.0's only source, and its daily
+  full read never ran because its clock was reset on every cycle); the full re-read does.
+- **The re-send rule.** In every cycle each local record that is newer than the cloud's copy is
+  uploaded. That is also what repairs a stale overwrite: when the cloud holds an older copy than
+  this PC, the PC sends its copy again and both devices end on the newest version.
+- **Stamps.** `updatedAt` is the editing device's clock, but an edit is always stamped above
+  the stamp the record already carries (both apps), so the later edit wins even when that
+  device's clock is behind.
+- Local changes are uploaded within about 15 seconds. Firestore use is subject to the Firebase
+  project's quotas/billing: each (re)connection of the listener reads every document once, then
+  only changes; without the listener a full re-read costs one read per document.
+- **Android side (same release).** The phone no longer uploads every record each time its
+  process starts. It waits for the first snapshot that is up to date with the server, then
+  uploads only records the cloud lacks or that are newer on the phone (`SyncRules.kt`).
 - Current Android `Sync.kt` covers items (Tasks, Learn, Buy), calls, saved places, shops
   and the settings document (including shopping lists). Android's city, chain and product
   catalogues are still **local-only**; use manual backup/import for them until Android
@@ -84,11 +105,22 @@ Windows Data Protection API on the signed-in user's Windows profile.
 - [ ] Repeat for calls, shops, saved places, and a renamed/deleted shopping list.
 - [ ] Make conflicting edits; verify the newer `updatedAt` version wins.
 - [ ] A deleted record must not reappear when the other device reconnects.
+- [ ] Settings → Account & Sync shows **Live updates: connected**; edit a task on the phone and
+  watch it change on the PC within a few seconds, without pressing Sync now.
+- [ ] Phone app force-stopped: tick a task on the PC, wait for "UpToDate", open the phone app.
+  The task must be ticked on the phone and must STAY ticked on the PC (2.16.0: the phone put its
+  open copy back and the two disagreed).
+- [ ] Set the PC clock two minutes ahead, edit a task on the PC, then edit the same task on the
+  phone: the phone's later edit must win on both devices. Restore the clock.
+- [ ] Unplug the network on the PC: the line reads "Live updates: not connected"; plug it back and
+  it returns to "connected" without restarting Remindly.
 - [ ] With expired credentials / security-rule denial / offline network, verify the error
   appears in Windows Settings and local changes remain intact.
 - [ ] Confirm sign-out stops cloud work, and re-sign-in resumes after explicit opt-in.
 - [ ] Repeat navigation in Fluent, Day Board, Command Dark and Today Hub themes.
 
-The automated suite exercises merge and wire helpers but **cannot prove** a live
-Google sign-in or two-device convergence. Do not close issue #16 before these
-real-device/backend checks pass.
+The automated suite runs the real engine against an in-memory Firestore, and — when
+`FIRESTORE_EMULATOR_HOST` is set — the real listener and engine against the Firestore emulator
+(`EmulatorLiveSyncTests`; CI has no emulator, so there they return at once). It **cannot prove**
+a live Google sign-in, the production security rules or two-device convergence. Do not close
+issue #16 before these real-device/backend checks pass.

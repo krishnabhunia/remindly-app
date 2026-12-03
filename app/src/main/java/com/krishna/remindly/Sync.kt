@@ -77,12 +77,20 @@ object SyncRepo {
         private set
     @Volatile private var observersStarted = false
 
-    // Echo suppression: id -> updatedAt last written by us OR applied from remote, so the local
-    // flow-observer doesn't bounce the same record straight back to the cloud.
-    private val seenItems = HashMap<Long, Long>()
-    private val seenCalls = HashMap<Long, Long>()
-    private val seenPlaces = HashMap<Long, Long>()
-    private val seenShops = HashMap<Long, Long>()
+    // Issue #23: what the cloud holds per collection, as its snapshot listener last reported it (SyncRules.kt).
+    // Nothing is uploaded until a snapshot that is up to date with the SERVER has arrived, and then only a
+    // record the cloud lacks or whose copy here is newer. (Before: an in-memory "already sent" map, empty at
+    // every process start, so the phone re-uploaded everything it had over whatever the PC had changed.)
+    private val cloudItems = CloudView<Item>()
+    private val cloudCalls = CloudView<CallReminder>()
+    private val cloudPlaces = CloudView<GeoPlace>()
+    private val cloudShops = CloudView<Shop>()
+    /** The cloud settings document's merge stamp; null when the cloud has none that may stop ours (missing, older schema). */
+    @Volatile private var cloudSettingsStamp: Long? = null
+    @Volatile private var cloudSettingsJson: String? = null
+    /** The settings listener has reported from the server at least once this session; nothing of ours goes up before. */
+    @Volatile private var settingsServerSeen = false
+    /** v2.22: the settings stamp last sent or adopted, so the local observer does not bounce it straight back. */
     @Volatile private var seenSettings = -1L
 
     private fun db() = FirebaseFirestore.getInstance()
@@ -138,6 +146,18 @@ object SyncRepo {
 
     private fun verOf(d: com.google.firebase.firestore.DocumentSnapshot): Int =
         runCatching { d.getLong("schemaVer")?.toInt() ?: 0 }.getOrDefault(0)
+
+    /** The merge stamp in a document's envelope (0 when it carries none). */
+    private fun envelopeStamp(d: com.google.firebase.firestore.DocumentSnapshot): Long =
+        runCatching { d.getLong("updatedAt") ?: 0L }.getOrDefault(0L)
+
+    /** Sign-out, sync switched off, another account: forget the cloud and wait for the server again. */
+    private fun forgetCloud() {
+        cloudItems.reset(); cloudCalls.reset(); cloudPlaces.reset(); cloudShops.reset()
+        cloudSettingsStamp = null
+        cloudSettingsJson = null
+        settingsServerSeen = false
+    }
 
     /** v2.22: the uid the listeners are attached for, and the last uid this process synced with. */
     @Volatile private var runningUid: String? = null
@@ -253,9 +273,9 @@ object SyncRepo {
         runningUid = uid
         val newAccount = lastUid != null && lastUid != uid
         if (newAccount) {
-            // "Already sent" marks belong to the previous account: forget them, or its records would
-            // be skipped for this one after an explicit merge.
-            seenItems.clear(); seenCalls.clear(); seenPlaces.clear(); seenShops.clear()
+            // What was heard from the cloud belongs to the previous account: forget it, so this one's
+            // listeners are awaited afresh and nothing of the other account's view decides an upload.
+            forgetCloud()
             seenSettings = -1L
         }
         // The wait is also kept on the phone (LoginGate), so it survives the app being closed between the
@@ -269,17 +289,10 @@ object SyncRepo {
         runCatching {
             Degrades.clear(Degrades.SYNC)   // v1.71 (N2): a clean attach means sync is healthy
             attachRemoteListeners(context, uid)
-            val alreadyObserving = observersStarted
             startLocalObservers(context)
-            // The observers only fire on change. After an account change in the same process the
-            // linked data must be offered to the new account once (every push is gated again).
-            if (alreadyObserving && newAccount) {
-                pushItems(context, ItemStore.items.value)
-                pushCalls(context, CallStore.calls.value)
-                pushPlaces(context, PlaceStore.places.value)
-                pushShops(context, ShopStore.shops.value)
-                pushSettings(context, SettingsStore.s.value)
-            }
+            // The observers only fire on change, and nothing goes up before the server has answered anyway:
+            // the linked data is offered to this account — also after an account change in the same process —
+            // by the start-up pass that follows each listener's first server snapshot (every push is gated).
             lastUid = uid
         }.onFailure {
             Logger.e(context, "SYNC", it, "sync start failed")
@@ -295,7 +308,6 @@ object SyncRepo {
     /** Tests only: what a new app process starts with (nothing remembered in memory). */
     internal fun forgetProcessStateForTest() {
         stop(); remoteWinsFirst = false; seenSettings = -1L; lastUid = null; gatesPassed = 0
-        seenItems.clear(); seenCalls.clear(); seenPlaces.clear(); seenShops.clear()
     }
 
     fun stop() {
@@ -303,48 +315,61 @@ object SyncRepo {
         regs.clear()
         running = false
         runningUid = null
+        // The next start (sync switched back on, another account) must hear from the server again first.
+        forgetCloud()
     }
 
     // ---------------------------------------------------------------- remote -> local
 
+    /**
+     * Issue #23 — one record collection: keep [view] current, fold cloud changes into the local store, and —
+     * once per session, when the first snapshot that is up to date with the server arrives — run the start-up
+     * upload pass ([startupPush]). The listener includes metadata changes so that it also fires when the cache
+     * catches up with the server WITHOUT any document changing; that event is what tells an unchanged
+     * collection "the server has spoken".
+     */
+    private fun <T : Any> listen(
+        context: Context, r: com.google.firebase.firestore.DocumentReference, name: String, cls: Class<T>, view: CloudView<T>,
+        local: () -> List<T>, idOf: (T) -> Long, stampOf: (T) -> Long, heal: (T) -> T,
+        apply: (List<T>) -> Unit, startupPush: () -> Unit
+    ): ListenerRegistration = r.collection(name).addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, e ->
+        if (e != null) { Logger.e(context, "SYNC", e, "$name listen").also { Degrades.raise(context, Degrades.SYNC, "$name listen failed") }; return@addSnapshotListener }
+        val s = snap ?: return@addSnapshotListener
+        // A metadata-only event (a write confirmed, the cache now matches the server) changes no document.
+        if (s.documentChanges.isNotEmpty()) {
+            val byId = local().associateBy(idOf)
+            val docs = ArrayList<CloudDoc<T>>()
+            val incoming = ArrayList<T>()
+            s.documents.forEach { d ->
+                val ver = verOf(d)
+                val rec = mergeRecord(context, d.getString("json"), ver, cls) { byId[idOf(it)] }
+                    ?.let { runCatching { heal(it) }.getOrNull() }
+                val id = rec?.let(idOf) ?: d.id.toLongOrNull() ?: return@forEach
+                val stamp = maxOf(envelopeStamp(d), rec?.let(stampOf) ?: 0L)
+                // An older writer's document is never "the same as ours": ours goes up once in the current schema.
+                docs += CloudDoc(id, stamp, rec.takeIf { ver >= SYNC_SCHEMA })
+                if (rec != null) incoming += rec
+            }
+            view.onSnapshot(docs)
+            if (incoming.isNotEmpty()) apply(incoming)
+        }
+        if (view.onSource(s.metadata.isFromCache)) startupPush()
+    }
+
     private fun attachRemoteListeners(context: Context, uid: String) {
         val r = root(uid)
-        regs += r.collection("items").addSnapshotListener { snap, e ->
-            if (e != null) { Logger.e(context, "SYNC", e, "items listen").also { Degrades.raise(context, Degrades.SYNC, "items listen failed") }; return@addSnapshotListener }
-            val byId = ItemStore.items.value.associateBy { it.id }
-            val inc = snap?.documents?.mapNotNull { d ->
-                mergeRecord(context, d.getString("json"), verOf(d), Item::class.java) { byId[it.id] }
-                    ?.let { runCatching { healItem(it) }.getOrNull() }
-            } ?: return@addSnapshotListener
-            if (inc.isNotEmpty()) applyItems(context, inc)
-        }
-        regs += r.collection("calls").addSnapshotListener { snap, e ->
-            if (e != null) { Logger.e(context, "SYNC", e, "calls listen").also { Degrades.raise(context, Degrades.SYNC, "calls listen failed") }; return@addSnapshotListener }
-            val byId = CallStore.calls.value.associateBy { it.id }
-            val inc = snap?.documents?.mapNotNull { d ->
-                mergeRecord(context, d.getString("json"), verOf(d), CallReminder::class.java) { byId[it.id] }
-                    ?.let { runCatching { healCall(it) }.getOrNull() }
-            } ?: return@addSnapshotListener
-            if (inc.isNotEmpty()) applyCalls(context, inc)
-        }
-        regs += r.collection("places").addSnapshotListener { snap, e ->
-            if (e != null) { Logger.e(context, "SYNC", e, "places listen").also { Degrades.raise(context, Degrades.SYNC, "places listen failed") }; return@addSnapshotListener }
-            val byId = PlaceStore.places.value.associateBy { it.id }
-            val inc = snap?.documents?.mapNotNull { d ->
-                mergeRecord(context, d.getString("json"), verOf(d), GeoPlace::class.java) { byId[it.id] }
-                    ?.let { runCatching { healPlace(it) }.getOrNull() }
-            } ?: return@addSnapshotListener
-            if (inc.isNotEmpty()) applyPlaces(context, inc)
-        }
-        regs += r.collection("shops").addSnapshotListener { snap, e ->
-            if (e != null) { Logger.e(context, "SYNC", e, "shops listen").also { Degrades.raise(context, Degrades.SYNC, "shops listen failed") }; return@addSnapshotListener }
-            val byId = ShopStore.shops.value.associateBy { it.id }
-            val inc = snap?.documents?.mapNotNull { d ->
-                mergeRecord(context, d.getString("json"), verOf(d), Shop::class.java) { byId[it.id] }
-                    ?.let { runCatching { healShop(it) }.getOrNull() }
-            } ?: return@addSnapshotListener
-            if (inc.isNotEmpty()) applyShops(context, inc)
-        }
+        regs += listen(context, r, "items", Item::class.java, cloudItems, { ItemStore.items.value },
+            { it.id }, { stampOf(it.updatedAt, it.createdAt) }, ::healItem,
+            { applyItems(context, it) }, { pushItems(context, ItemStore.items.value, startupPass = true) })
+        regs += listen(context, r, "calls", CallReminder::class.java, cloudCalls, { CallStore.calls.value },
+            { it.id }, { stampOf(it.updatedAt, it.createdAt) }, ::healCall,
+            { applyCalls(context, it) }, { pushCalls(context, CallStore.calls.value, startupPass = true) })
+        regs += listen(context, r, "places", GeoPlace::class.java, cloudPlaces, { PlaceStore.places.value },
+            { it.id }, { it.updatedAt }, ::healPlace,
+            { applyPlaces(context, it) }, { pushPlaces(context, PlaceStore.places.value, startupPass = true) })
+        regs += listen(context, r, "shops", Shop::class.java, cloudShops, { ShopStore.shops.value },
+            { it.id }, { it.updatedAt }, ::healShop,
+            { applyShops(context, it) }, { pushShops(context, ShopStore.shops.value, startupPass = true) })
         // Metadata changes included (this listener only): the step from "read from the phone's cache" to
         // "confirmed by the server" must arrive even when the document is the same, because the wait for
         // the account's settings ends only on a server-backed snapshot.
@@ -352,6 +377,15 @@ object SyncRepo {
             if (e != null) { Logger.e(context, "SYNC", e, "settings listen").also { Degrades.raise(context, Degrades.SYNC, "settings listen failed") }; return@addSnapshotListener }
             val doc = snap ?: return@addSnapshotListener
             val rv = verOf(doc)
+            val json = if (doc.exists()) doc.getString("json") else null
+            val remote = if (json != null && rv >= SYNC_SCHEMA) decodeSettings(json) else null
+            // Issue #23: what the cloud holds decides whether ours may go up (pushSettings). A missing or
+            // older-schema document never stops ours. Recorded first, and the server gate opened first, so the
+            // uploads the wait logic below releases are not held back by a view that is one step behind.
+            cloudSettingsJson = json
+            cloudSettingsStamp = if (remote == null) null else maxOf(envelopeStamp(doc), remote.settingsUpdatedAt)
+            val firstFromServer = !doc.metadata.isFromCache && !settingsServerSeen
+            if (!doc.metadata.isFromCache) settingsServerSeen = true
             // The server says there is no settings document this phone would adopt: stop waiting for one,
             // and send the phone's settings, which were held back for it.
             fun stopWaiting() {
@@ -360,21 +394,22 @@ object SyncRepo {
                 seenSettings = -1L
                 pushSettings(context, SettingsStore.s.value)
             }
-            if (!doc.exists() || rv < SYNC_SCHEMA) runCatching { stopWaiting() }
-            if (rv < SYNC_SCHEMA) {
+            if (remote == null) {
+                // Nothing this phone would adopt: missing, unreadable, or from an older sync schema.
+                runCatching { stopWaiting() }
                 // v1.70 (Q10): a fresh or older install carries DEFAULT settings with a fresh
                 // timestamp. Adopting it would reset this device's preferences wholesale, so a
                 // lower-schema settings document is never applied. Items still merge normally.
-                Logger.e(
+                if (doc.exists() && rv < SYNC_SCHEMA) Logger.e(
                     context, "SYNC", null,
                     "settings document from older sync schema v$rv \u2014 not adopted (would " +
                         "overwrite this device's settings with the other device's defaults)"
                 )
-                return@addSnapshotListener
-            }
-            val remote = decodeSettings(doc.getString("json"))
-            if (remote == null) { runCatching { stopWaiting() }; return@addSnapshotListener }   // unreadable: nothing to wait for
-            applySettings(context, remote, fromServer = !doc.metadata.isFromCache)
+            } else applySettings(context, remote, fromServer = !doc.metadata.isFromCache)
+            // The one start-up pass: a settings change made while this process was not running goes up now —
+            // only when it is newer than the cloud's copy (the account's own document has just been applied),
+            // and never while the account's settings are still awaited (pushSettings holds it).
+            if (firstFromServer) pushSettings(context, SettingsStore.s.value, startupPass = true)
         }
     }
 
@@ -397,7 +432,6 @@ object SyncRepo {
             val ex = cur[inc.id]
             if (ex == null || stampOf(inc.updatedAt, inc.createdAt) >= stampOf(ex.updatedAt, ex.createdAt)) {
                 if (ex != inc) { cur[inc.id] = inc; changed = true }
-                seenItems[inc.id] = inc.updatedAt
             }
         }
         if (changed) {
@@ -415,7 +449,6 @@ object SyncRepo {
             val ex = cur[inc.id]
             if (ex == null || stampOf(inc.updatedAt, inc.createdAt) >= stampOf(ex.updatedAt, ex.createdAt)) {
                 if (ex != inc) { cur[inc.id] = inc; changed = true }
-                seenCalls[inc.id] = inc.updatedAt
             }
         }
         if (changed) CallStore.replaceAll(cur.values.toList())
@@ -428,7 +461,6 @@ object SyncRepo {
             val ex = cur[inc.id]
             if (ex == null || inc.updatedAt >= ex.updatedAt) {
                 if (ex != inc) { cur[inc.id] = inc; changed = true }
-                seenPlaces[inc.id] = inc.updatedAt
             }
         }
         if (changed) {
@@ -444,7 +476,6 @@ object SyncRepo {
             val ex = cur[inc.id]
             if (ex == null || inc.updatedAt >= ex.updatedAt) {
                 if (ex != inc) { cur[inc.id] = inc; changed = true }
-                seenShops[inc.id] = inc.updatedAt
             }
         }
         if (changed) {
@@ -526,12 +557,16 @@ object SyncRepo {
         scope.launch { SettingsStore.s.collect { if (running) pushSettings(context, it) } }
     }
 
-    private fun pushItems(context: Context, list: List<Item>) {
+    /**
+     * Issue #23: only what [CloudView.toPush] allows goes up — nothing before the server has been heard from,
+     * never over a newer cloud copy. [startupPass] is the one pass after a listener's first server snapshot.
+     * Every push is still gated by the login check ([gatedUid]).
+     */
+    private fun pushItems(context: Context, list: List<Item>, startupPass: Boolean = false) {
         val uid = gatedUid(context) ?: return
         val col = root(uid).collection("items")
-        list.forEach { rec ->
-            if (seenItems[rec.id] == rec.updatedAt) return@forEach
-            seenItems[rec.id] = rec.updatedAt
+        cloudItems.toPush(list, { it.id }, { stampOf(it.updatedAt, it.createdAt) }, startupPass).forEach { rec ->
+            cloudItems.notePushed(rec.id, stampOf(rec.updatedAt, rec.createdAt), rec)
             runCatching {
                 col.document(rec.id.toString())
                     .set(mapOf("json" to syncGson.toJson(rec), "updatedAt" to rec.updatedAt, "schemaVer" to SYNC_SCHEMA))
@@ -540,12 +575,11 @@ object SyncRepo {
         }
     }
 
-    private fun pushCalls(context: Context, list: List<CallReminder>) {
+    private fun pushCalls(context: Context, list: List<CallReminder>, startupPass: Boolean = false) {
         val uid = gatedUid(context) ?: return
         val col = root(uid).collection("calls")
-        list.forEach { rec ->
-            if (seenCalls[rec.id] == rec.updatedAt) return@forEach
-            seenCalls[rec.id] = rec.updatedAt
+        cloudCalls.toPush(list, { it.id }, { stampOf(it.updatedAt, it.createdAt) }, startupPass).forEach { rec ->
+            cloudCalls.notePushed(rec.id, stampOf(rec.updatedAt, rec.createdAt), rec)
             runCatching {
                 col.document(rec.id.toString())
                     .set(mapOf("json" to syncGson.toJson(rec), "updatedAt" to rec.updatedAt, "schemaVer" to SYNC_SCHEMA))
@@ -554,12 +588,11 @@ object SyncRepo {
         }
     }
 
-    private fun pushPlaces(context: Context, list: List<GeoPlace>) {
+    private fun pushPlaces(context: Context, list: List<GeoPlace>, startupPass: Boolean = false) {
         val uid = gatedUid(context) ?: return
         val col = root(uid).collection("places")
-        list.forEach { rec ->
-            if (seenPlaces[rec.id] == rec.updatedAt) return@forEach
-            seenPlaces[rec.id] = rec.updatedAt
+        cloudPlaces.toPush(list, { it.id }, { it.updatedAt }, startupPass).forEach { rec ->
+            cloudPlaces.notePushed(rec.id, rec.updatedAt, rec)
             runCatching {
                 col.document(rec.id.toString())
                     .set(mapOf("json" to syncGson.toJson(rec), "updatedAt" to rec.updatedAt, "schemaVer" to SYNC_SCHEMA))
@@ -568,12 +601,11 @@ object SyncRepo {
         }
     }
 
-    private fun pushShops(context: Context, list: List<Shop>) {
+    private fun pushShops(context: Context, list: List<Shop>, startupPass: Boolean = false) {
         val uid = gatedUid(context) ?: return
         val col = root(uid).collection("shops")
-        list.forEach { rec ->
-            if (seenShops[rec.id] == rec.updatedAt) return@forEach
-            seenShops[rec.id] = rec.updatedAt
+        cloudShops.toPush(list, { it.id }, { it.updatedAt }, startupPass).forEach { rec ->
+            cloudShops.notePushed(rec.id, rec.updatedAt, rec)
             runCatching {
                 col.document(rec.id.toString())
                     .set(mapOf("json" to syncGson.toJson(rec), "updatedAt" to rec.updatedAt, "schemaVer" to SYNC_SCHEMA))
@@ -582,18 +614,23 @@ object SyncRepo {
         }
     }
 
-    private fun pushSettings(context: Context, s: AppSettings) {
+    private fun pushSettings(context: Context, s: AppSettings, startupPass: Boolean = false) {
         val uid = gatedUid(context) ?: return
         // v2.22 (review fix): while the account's settings are awaited NOTHING of the phone's settings is
         // sent, also not after a preference is changed in the meantime. Not marked as sent, so the latest
         // state goes out once the wait is over.
         if (settingsHeldFor(context, uid)) return
+        // Issue #23: nothing before the server has been heard from, and never over a newer cloud copy.
+        if (!settingsServerSeen) return
         if (seenSettings == s.settingsUpdatedAt) return
+        val json = syncGson.toJson(Backup.settingsForSync(s))
+        if (!shouldPushRecord(s.settingsUpdatedAt, cloudSettingsStamp, json == cloudSettingsJson, startupPass)) return
         seenSettings = s.settingsUpdatedAt
-        val payload = Backup.settingsForSync(s)
+        cloudSettingsStamp = s.settingsUpdatedAt
+        cloudSettingsJson = json
         runCatching {
             root(uid).collection("settings").document("app")
-                .set(mapOf("json" to syncGson.toJson(payload), "updatedAt" to s.settingsUpdatedAt, "schemaVer" to SYNC_SCHEMA))
+                .set(mapOf("json" to json, "updatedAt" to s.settingsUpdatedAt, "schemaVer" to SYNC_SCHEMA))
                 .addOnFailureListener { Logger.e(context, "SYNC", it, "settings push").also { Degrades.raise(context, Degrades.SYNC, "settings push failed") } }
         }.onFailure { Logger.e(context, "SYNC", it, "settings push threw").also { Degrades.raise(context, Degrades.SYNC, "settings push failed") } }
     }
