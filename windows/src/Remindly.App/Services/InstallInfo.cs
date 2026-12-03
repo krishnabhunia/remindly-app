@@ -142,7 +142,8 @@ public static class InstallInfo
             var t = link.GetType();
             void Set(string name, object value) => t.InvokeMember(name, System.Reflection.BindingFlags.SetProperty, null, link, new[] { value });
             Set("TargetPath", ExePath);
-            Set("Arguments", Profiles.StartArguments(profile.Id));
+            // Exactly this profile, even when it is "default": with no --profile a start opens whichever profile is the default.
+            Set("Arguments", Profiles.StartArguments(profile.Id, exact: true));
             Set("WorkingDirectory", ExeDirectory);
             Set("IconLocation", ExePath + ",0");
             Set("Description", $"Remindly — {profile.Name}");
@@ -164,7 +165,7 @@ public static class InstallInfo
     {
         try
         {
-            if (profile.Id == Profiles.DefaultId || !Directory.Exists(Desktop)) return;
+            if (!Directory.Exists(Desktop)) return;
             foreach (var path in Directory.GetFiles(Desktop, "Remindly - *.lnk"))
                 if (IsShortcutOf(path, profile.Id)) File.Delete(path);
         }

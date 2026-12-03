@@ -43,7 +43,9 @@ public static class AppPaths
     public static string UpdatesDir => Path.Combine(BaseRoot, "updates");
     public static string ProfilesFile => Path.Combine(BaseRoot, "profiles.json");
     public static string ProfilesDir => Path.Combine(BaseRoot, "profiles");
-    public static string LogFile => Path.Combine(DataRoot, "remindly.log");
+    /// <summary>Where the log goes instead of this profile's folder: the hand-over that removes a profile logs outside every profile.</summary>
+    public static string? LogDirOverride { get; set; }
+    public static string LogFile => Path.Combine(LogDirOverride ?? DataRoot, "remindly.log");
     public static void Ensure()
     {
         Directory.CreateDirectory(DataRoot);
@@ -63,7 +65,7 @@ public static class Log
         {
             lock (Gate)
             {
-                Directory.CreateDirectory(AppPaths.DataRoot);
+                Directory.CreateDirectory(Path.GetDirectoryName(AppPaths.LogFile)!);
                 var f = new FileInfo(AppPaths.LogFile);
                 if (f.Exists && f.Length > 1_000_000) File.Move(f.FullName, f.FullName + ".1", overwrite: true);
                 File.AppendAllText(AppPaths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {msg}{Environment.NewLine}");

@@ -263,10 +263,15 @@ public sealed class SettingsView : ScrollViewer, IPage
         {
             var profile = p;
             bool mine = profile.Id == ProfileHub.Id;
-            bool first = profile.Id == Profiles.DefaultId;
             bool open = ProfileHub.IsOpen(profile.Id);
             var title = Ui.Row(Ui.Text(profile.Name, 14.5, FontWeights.SemiBold, wrap: false));
             if (mine) title.Children.Add(new Border { Margin = new Thickness(8, 0, 0, 0), Child = Ui.Pill("This window", Ui.Res("AccentInkBrush"), Ui.Res("AccentSoftBrush"), 11.5, FontWeights.Bold) });
+            if (profile.IsDefault)
+            {
+                var star = new Border { Margin = new Thickness(8, 0, 0, 0), Child = Ui.Pill("★ Default", Ui.Res("AmberBrush"), Ui.Res("AmberSoftBrush"), 11.5, FontWeights.Bold) };
+                star.ToolTip = "The Start-menu icon and Windows start-up open this profile.";
+                title.Children.Add(star);
+            }
             var account = string.IsNullOrEmpty(profile.Email) ? "Not signed in" : profile.Email;
             var status = Ui.Sub(mine ? account : $"{account} · {(open ? "open" : "closed")}");
 
@@ -288,6 +293,18 @@ public sealed class SettingsView : ScrollViewer, IPage
             {
                 if (!ProfileHub.Open(profile.Id)) Ui.Info($"{profile.Name} could not be opened. Details are in the log file.");
             }));
+            if (!profile.IsDefault)
+            {
+                var makeDefault = Ui.Btn("★ Make default", () =>
+                {
+                    var r = ProfileHub.SetDefault(profile.Id);
+                    if (!r.Ok) Ui.Info(r.Error ?? "The default profile could not be changed.");
+                    else App.Current.Main.Snack($"{profile.Name} is now the default profile. The Start-menu icon opens it.");
+                    Refresh();
+                }, "The Start-menu icon and Windows start-up will open this profile");
+                System.Windows.Automation.AutomationProperties.SetName(makeDefault, $"Make {profile.Name} the default profile");
+                actions.Children.Add(makeDefault);
+            }
             actions.Children.Add(Ui.Btn("Rename", () => { new RenameProfileWindow(profile).Open(); Refresh(); }));
             actions.Children.Add(ColourButton(profile));
             actions.Children.Add(Ui.Btn("Create desktop shortcut", () =>
@@ -305,9 +322,7 @@ public sealed class SettingsView : ScrollViewer, IPage
                 }
             }, "Puts a shortcut on the desktop that starts this profile"));
             var remove = Ui.Btn("Remove", () => RemoveProfile(profile), style: "Danger");
-            remove.IsEnabled = !first && !mine;
-            remove.ToolTip = first ? "The first profile cannot be removed." : mine ? "Open another profile and remove this one from there." : "Closes its window and moves its folder to profiles\\_removed\\";
-            System.Windows.Controls.ToolTipService.SetShowOnDisabled(remove, true);
+            remove.ToolTip = mine ? "Closes this window and moves this profile's folder to profiles\\_removed\\" : "Closes its window and moves its folder to profiles\\_removed\\";
             System.Windows.Automation.AutomationProperties.SetName(remove, $"Remove {profile.Name}");
             actions.Children.Add(remove);
 
@@ -323,8 +338,9 @@ public sealed class SettingsView : ScrollViewer, IPage
         add.ToolTip = add.IsEnabled ? "A new window for another Google ID" : $"{Profiles.Max} of {Profiles.Max} profiles are in use. Remove one to add another.";
         System.Windows.Controls.ToolTipService.SetShowOnDisabled(add, true);
         sec.Children.Add(Ui.Row(add));
-        sec.Children.Add(Ui.Sub("The first profile cannot be removed. Removing another profile closes its window, signs it out and moves its folder to " +
-            "profiles\\_removed\\, where it is kept for 30 days. The Google account and its cloud data are not touched."));
+        sec.Children.Add(Ui.Sub("Any profile can be removed, including the first and the one in this window. ★ Default is the profile the " +
+            "Start-menu icon opens. Removing a profile closes its window, signs it out and moves its folder to profiles\\_removed\\, " +
+            "where it is kept for 30 days. The Google account and its cloud data are not touched."));
         return sec;
     }
 
@@ -358,13 +374,13 @@ public sealed class SettingsView : ScrollViewer, IPage
 
     private void RemoveProfile(Profile profile)
     {
-        var account = string.IsNullOrEmpty(profile.Email) ? "" : $" ({profile.Email})";
-        if (!Ui.Confirm($"Remove the profile {profile.Name}{account} from this PC?\n\n" +
-                "Its window closes, it is signed out and its folder moves to profiles\\_removed\\, where it is kept for 30 days.\n" +
-                "The Google account and its cloud data are not touched.", "Remove profile")) return;
-        var error = ProfileHub.Remove(profile.Id);
-        if (error != null) Ui.Info(error, "Remove profile");
-        else App.Current.Main.Snack($"{profile.Name} was removed. Its folder is kept for 30 days in profiles\\_removed\\.");
+        ProfileHub.Refresh();
+        var current = Profiles.Find(ProfileHub.List, profile.Id);
+        if (current == null) { Ui.Info("That profile no longer exists.", "Remove profile"); Refresh(); return; }
+        var dialog = new RemoveProfileWindow(current);
+        dialog.Open();
+        if (dialog.Removed && current.Id != ProfileHub.Id)
+            App.Current.Main.Snack($"{current.Name} was removed. Its folder is kept for 30 days in profiles\\_removed\\.");
         Refresh();
     }
 
@@ -628,9 +644,13 @@ public sealed class SettingsView : ScrollViewer, IPage
                         : "") +
                     // A build from before profiles opens the first profile only; the others stay on this PC untouched.
                     (!UpdateLogic.SupportsProfiles(chosen.Release.DisplayVersion) && ProfileHub.List.Count > 1
-                        ? $"\n\nVersion {chosen.Release.DisplayVersion} has no profiles: only the first profile ({ProfileHub.List[0].Name}) opens until you update again. " +
+                        ? $"\n\nVersion {chosen.Release.DisplayVersion} has no profiles: only the first profile ({Profiles.Find(ProfileHub.List, Profiles.DefaultId)?.Name ?? Profiles.DefaultName}) opens until you update again. " +
                           "The other profiles stay on this PC and come back with the next update."
-                        : ""),
+                        : "") +
+                    UpdateLogic.DefaultProfileWarning(chosen.Release.DisplayVersion,
+                        Profiles.Find(ProfileHub.List, Profiles.DefaultId) != null,
+                        Profiles.DefaultOf(ProfileHub.List).Id == Profiles.DefaultId,
+                        Profiles.DefaultOf(ProfileHub.List).Name),
                     rollback ? "Confirm rollback" : "Confirm selected update",
                     MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 

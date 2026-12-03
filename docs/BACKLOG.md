@@ -4395,3 +4395,21 @@ Also in v1.2: versionCode 3 · installs **in place** over v1.1 (same permanent k
 ## Approved unified releases — 2026-10-08
 
 User approved applying version.md and workflow.md to all platforms. Android and Windows share automatic semantic versions, a single verified package workflow, startup update checks, and an optional beta channel. macOS is explicitly an empty reserved folder. See RELEASE-POLICY.md for the shipped behavior, validation, and persistence checks.
+
+## Queued request — Any profile removable, default profile changeable (3 December 2026, design D1, awaiting approval)
+
+Krishna (3-Dec-2026): "I can remove any ID even the default first profile also, first profile not be locked and default profiles can be changed."
+Design: `docs/design/remindly-2.24.0.D1-design.html`. Status: **approved 3-Dec-2026 — all recommended options (1a–8a) accepted; build trigger "pls use skill GHPR and implement". Version: automatic from the PR title (feature → 2.25.0).**
+
+⚑ BEHAVIOUR CHANGES (announced in the design, section 7): (1) the first profile can be removed — its own files in the base folder move to `profiles\\_removed\\default-<date>`, shared files stay; (2) the Start menu / a plain start opens the **default** profile; (3) a profile can be removed from its own window (a hand-over process `--finish-remove` waits for the window to close, removes it, opens the default); (4) a rollback below 2.25.0 warns when the first profile was removed or is not the default; (5) Android: the active ID can be removed (sign out → backup + remove → switch to the chosen ID).
+
+Class-wide gate: `windows/tests/Remindly.Core.Tests/DefaultProfileGateTests.cs` — every use of `Profiles.DefaultId` in the app is listed with the reason it means the base folder; a new use fails until checked (negative control included). Device checklist: `docs/DEVICE-CHECKLIST.md` section D1.
+
+| SrNo. | Platform | Proposed change |
+|---|---|---|
+| 1 | Windows | First profile (`default`) becomes removable; its base-folder data moves to `profiles\_removed\` (30 days) |
+| 2 | Windows | New `defaultProfile` in `profiles.json`; "★ Make default" in Settings → Profiles; plain launch / Start menu / autostart fallback open the default |
+| 3 | Windows | Profile of this window removable (closes, default opens); last profile → fresh empty profile (decision 4) |
+| 4 | Android | Active Google ID removable after an automatic switch (decision 6) |
+
+Open decisions 1–8 are listed in the design (section 8).

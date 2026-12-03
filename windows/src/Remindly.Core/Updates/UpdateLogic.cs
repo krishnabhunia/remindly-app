@@ -140,6 +140,25 @@ public static class UpdateLogic
     public static bool SupportsProfiles(string version) =>
         (ParseVersion(version) ?? new Version(0, 0, 0)) >= new Version(2, 23, 0);   // a beta of 2.23.0 counts: it is built from that code
 
+    /// <summary>
+    /// Builds from 2.25.0 on let any profile be removed and any profile be the default. An older build always opens the
+    /// profile "default" (the base folder) and makes it again when it was removed.
+    /// </summary>
+    public static bool SupportsAnyDefaultProfile(string version) =>
+        (ParseVersion(version) ?? new Version(0, 0, 0)) >= new Version(2, 25, 0);
+
+    /// <summary>
+    /// What the version picker says before changing to an older build when the profile "default" was removed or another
+    /// profile is the default; empty when nothing changes for the user.
+    /// </summary>
+    public static string DefaultProfileWarning(string version, bool firstProfileExists, bool firstProfileIsDefault, string defaultName)
+    {
+        if (SupportsAnyDefaultProfile(version) || (firstProfileExists && firstProfileIsDefault)) return "";
+        return firstProfileExists
+            ? $"\n\nVersion {version} always opens the first profile from the Start menu, not {defaultName}. Your choice of default comes back with the next update."
+            : $"\n\nThe first profile was removed from this PC. Version {version} always opens it, so the Start menu opens an empty profile until you update again. Your other profiles stay on this PC.";
+    }
+
     public static string ZipName(Version v) => $"Remindly-Windows-{v.ToString(3)}.zip";
 
     public static string SetupName(Version v) => $"Remindly-Setup-{v.ToString(3)}.exe";

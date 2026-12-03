@@ -728,3 +728,20 @@ For every persisted change below: act → verify → save/close and reopen → v
 - ☐ Sync create/rename/delete between two devices, including a device with older preferences. No duplicate lists or resurrected deleted lists; tasks retain their reminder state.
 - ☐ Global Lists before tasks and Tasks Inherit/On/Off all round-trip. Classic mode retains tasks and lists; switch back to lists-first and verify membership. Discard/reset preferences retain lists.
 - ☐ Share a task into the app. Home asks to choose a list; opening a list prefills the task editor there. Dismiss clears the pending share. Existing Tasks shared inbox is accessible.
+
+# D1 — Any profile removable, default profile changeable (2.25.0, 3-Dec-2026)
+
+Code- and unit-test-verified (Windows Core tests + gate, Android unit test, UI smoke test in CI); everything below is device-only.
+
+| SrNo. | Platform | Step | Expect |
+|---|---|---|---|
+| 1 | Windows | Three profiles (Home = first, Work, Family). Settings → Profiles on Work → **★ Make default** on Family. | Family shows **★ Default**; the profile menu shows ★ beside Family. |
+| 2 | Windows | Close all windows; click the Start-menu Remindly icon. | Family opens (not Home). |
+| 3 | Windows | Desktop shortcut created for Home before step 1 → double-click. | Home opens (the shortcut names it exactly). |
+| 4 | Windows | From Work: Remove **Family** (the default) → pick Work as new default. | Family closes; folder in `profiles\_removed\family-<date>`; Work shows ★ Default. |
+| 5 | Windows | From Home's own window: Remove **Home**. | Home closes; Work (default) comes to the front; Home's files are in `profiles\_removed\default-<date>`; `profiles.json`, `updates\`, `profiles\` stay in `%LOCALAPPDATA%\Remindly`. |
+| 6 | Windows | Remove Work from its own window (last profile). | Remindly reopens with one empty profile "Profile", not signed in. |
+| 7 | Windows | Ticked Start with Windows on no profile but the Run entry exists → sign out / in to Windows. | The default profile starts in the tray. |
+| 8 | Windows | Settings → Updates → choose 2.24.0 after step 5. | The confirmation warns that the first profile was removed and the Start menu opens an empty profile. |
+| 9 | Android | Two IDs saved, Home active → ⋮ on Home → Remove from this phone → choose Work → Remove. | Signed out of Home, backup listed in Backup & Restore → set-aside data, Home gone, phone switches to Work (chooser only if Google asks). |
+| 10 | Android | Only one ID saved, active → Remove. | Phone stays on "This phone, no account"; backup kept. |

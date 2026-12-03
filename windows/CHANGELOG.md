@@ -4,6 +4,26 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
+## 2.25.0 — Remove any profile; choose the default profile (03-Dec-2026)
+
+### New
+- **★ Make default** in Settings → Profiles. The default profile is the one the Start-menu icon, an old shortcut
+  and Windows start-up open. The profile menu marks it with ★ and Settings shows a **★ Default** label.
+
+### Changed
+- **Any profile can be removed**, the first one too. Its folder is kept for 30 days in `profiles\_removed\`,
+  exactly like the others. The Google account and its cloud data are not touched.
+- **The profile of this window can be removed** from its own Settings: the window closes and the default profile opens.
+- **Removing the default profile** asks which profile becomes the default (the first other one is pre-selected).
+- **Removing the last profile** starts Remindly again with one new empty profile called "Profile", not signed in.
+- A desktop shortcut of the first profile now always opens that profile, even when another profile is the default.
+
+### Good to know
+- Going back to a version older than 2.25.0 after removing the first profile, or with another profile as the
+  default, opens the first profile from the Start menu again. The version picker says so before it changes version.
+- Android: the active Google ID can now be removed too. The phone signs out of it, keeps a backup of its data,
+  removes it and switches to the ID you choose.
+
 ## 2.24.0 — Android account switcher; no change on Windows (02-Dec-2026)
 
 ### Good to know
