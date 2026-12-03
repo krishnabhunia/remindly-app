@@ -143,7 +143,7 @@ public static class InstallInfo
             void Set(string name, object value) => t.InvokeMember(name, System.Reflection.BindingFlags.SetProperty, null, link, new[] { value });
             Set("TargetPath", ExePath);
             // Exactly this profile, even when it is "default": with no --profile a start opens whichever profile is the default.
-            Set("Arguments", Profiles.StartArguments(profile.Id, exact: true));
+            Set("Arguments", Profiles.StartArguments(profile.Id));
             Set("WorkingDirectory", ExeDirectory);
             Set("IconLocation", ExePath + ",0");
             Set("Description", $"Remindly — {profile.Name}");

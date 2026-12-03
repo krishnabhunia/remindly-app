@@ -4405,6 +4405,8 @@ Design: `docs/design/remindly-2.24.0.D1-design.html`. Status: **approved 3-Dec-2
 
 Class-wide gate: `windows/tests/Remindly.Core.Tests/DefaultProfileGateTests.cs` — every use of `Profiles.DefaultId` in the app is listed with the reason it means the base folder; a new use fails until checked (negative control included). Device checklist: `docs/DEVICE-CHECKLIST.md` section D1.
 
+Review round 1 (PR #46, Codex P2): `ProfileHub.Launch("default")` left out `--profile`, so opening the first profile from the menu, Windows start-up or the reopen after an update opened whichever profile was the default. Fixed class-wide: `Profiles.StartArguments` always names the profile; the one deliberate plain start (the restart after an update) uses `Profiles.PlainStartArguments`, and a gate test allows exactly one caller of it. Negative control: putting the old rule back fails 4 tests.
+
 | SrNo. | Platform | Proposed change |
 |---|---|---|
 | 1 | Windows | First profile (`default`) becomes removable; its base-folder data moves to `profiles\_removed\` (30 days) |

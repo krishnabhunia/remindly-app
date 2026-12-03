@@ -561,13 +561,22 @@ public static class Profiles
     }
 
     /// <summary>
-    /// Arguments that start one profile. "default" is started with no --profile (as before 2.25), which now means "the
-    /// default profile" — so a start that must open exactly that profile (a desktop shortcut) passes <paramref name="exact"/>.
+    /// Arguments that start exactly this profile — always with --profile, the first profile too: since 2.25 a start
+    /// without --profile opens whichever profile is the default (review finding, PR #46). Only the restart after an
+    /// update is a plain start on purpose; it uses <see cref="PlainStartArguments"/>.
     /// </summary>
-    public static string StartArguments(string id, bool tray = false, string? baseDirOverride = null, bool updated = false, bool cloudSetup = false, bool exact = false)
+    public static string StartArguments(string id, bool tray = false, string? baseDirOverride = null, bool updated = false, bool cloudSetup = false)
     {
-        var parts = new List<string>();
-        if (!string.IsNullOrEmpty(id) && (id != DefaultId || exact)) { parts.Add("--profile"); parts.Add(id); }
+        var parts = new List<string> { "--profile", string.IsNullOrEmpty(id) ? DefaultId : id };
+        return Finish(parts, tray, baseDirOverride, updated, cloudSetup);
+    }
+
+    /// <summary>A start that names no profile: it opens the default profile (the restart after an update reads the reopen notes there).</summary>
+    public static string PlainStartArguments(bool tray = false, string? baseDirOverride = null, bool updated = false) =>
+        Finish(new List<string>(), tray, baseDirOverride, updated, cloudSetup: false);
+
+    private static string Finish(List<string> parts, bool tray, string? baseDirOverride, bool updated, bool cloudSetup)
+    {
         if (tray) parts.Add("--tray");
         if (updated) parts.Add("--updated");
         if (cloudSetup) parts.Add("--cloud-setup");

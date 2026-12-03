@@ -15,9 +15,8 @@ public class DefaultProfileGateTests
     {
         // Program.cs: the start before the list is read (replaced by the default for a plain start) and the UI test's own folder.
         ["Program.cs"] = 2,
-        // UpdateCoordinator.cs: a rollback to a build without profiles writes where that build reads (the base folder);
-        // the restart after an update is a plain start, which opens the default profile.
-        ["UpdateCoordinator.cs"] = 2,
+        // UpdateCoordinator.cs: a rollback to a build without profiles writes where that build reads (the base folder).
+        ["UpdateCoordinator.cs"] = 1,
         // SettingsView.cs: the rollback warnings talk about the base-folder profile that older builds always open.
         ["SettingsView.cs"] = 3,
         // ProfileHub.cs: KnownIds — a process may still run as the base-folder profile when Setup closes everything.
@@ -56,6 +55,39 @@ public class DefaultProfileGateTests
         Assert.True(problems.Count == 0,
             "Profiles.DefaultId names the base-folder profile, not the profile to open — use Profiles.DefaultOf(list). " +
             "If the new use really means the base folder, add it to the gate with its reason. " + string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// Review finding (PR #46): a launch of one profile left out --profile for "default", so it opened whichever profile
+    /// was the default instead. Every launch of a named profile now says which one; only the updater's restart is plain.
+    /// </summary>
+    [Theory]
+    [InlineData("default")]
+    [InlineData("work")]
+    [InlineData("")]
+    public void EveryProfileLaunch_NamesItsProfile(string id)
+    {
+        foreach (var args in new[]
+                 {
+                     Profiles.StartArguments(id), Profiles.StartArguments(id, tray: true), Profiles.StartArguments(id, updated: true),
+                     Profiles.StartArguments(id, cloudSetup: true), Profiles.StartArguments(id, baseDirOverride: "C:\\x"),
+                 })
+        {
+            Assert.StartsWith("--profile ", args);
+            Assert.True(Profiles.ShortcutStarts(args, id.Length == 0 ? Profiles.DefaultId : id), args);
+        }
+    }
+
+    [Fact]
+    public void OnlyThePlainStartNamesNoProfile()
+    {
+        Assert.Equal("--tray --updated", Profiles.PlainStartArguments(tray: true, updated: true));
+        Assert.DoesNotContain("--profile", Profiles.PlainStartArguments(baseDirOverride: "C:\\x"));
+        // The app may build a plain start in one place only: the restart after an update.
+        var hits = Directory.GetFiles(AppSource(), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar))
+            .Sum(f => Count(File.ReadAllText(f), "PlainStartArguments("));
+        Assert.Equal(1, hits);
     }
 
     [Fact]

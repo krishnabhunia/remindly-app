@@ -618,10 +618,13 @@ public class ProfileRulesTests
         Assert.Equal(expected, Profiles.JoinNames(names));
 
     [Fact]
-    public void StartArguments_FirstProfileNeedsNone_OthersNameTheirId()
+    public void StartArguments_AlwaysNameTheProfile_ThePlainStartNone()
     {
-        Assert.Equal("", Profiles.StartArguments("default"));
-        Assert.Equal("--tray", Profiles.StartArguments("default", tray: true));
+        // Since 2.25 no --profile means "the default profile", so a launch of the first profile names it (review finding, PR #46).
+        Assert.Equal("--profile default", Profiles.StartArguments("default"));
+        Assert.Equal("--profile default --tray", Profiles.StartArguments("default", tray: true));
+        Assert.Equal("", Profiles.PlainStartArguments());
+        Assert.Equal("--tray --updated", Profiles.PlainStartArguments(tray: true, updated: true));
         Assert.Equal("--profile work", Profiles.StartArguments("work"));
         Assert.Equal("--profile work --tray --updated", Profiles.StartArguments("work", tray: true, updated: true));
         Assert.Equal("--profile work --cloud-setup --data-dir \"C:\\x y\"", Profiles.StartArguments("work", cloudSetup: true, baseDirOverride: "C:\\x y\\"));
@@ -631,7 +634,7 @@ public class ProfileRulesTests
     public void DesktopShortcut_OfTheFirstProfile_NamesItExactly()
     {
         // With no --profile a start opens whichever profile is the default, so a shortcut for "default" must say so.
-        var args = Profiles.StartArguments("default", exact: true);
+        var args = Profiles.StartArguments("default");
         Assert.Equal("--profile default", args);
         Assert.True(Profiles.ShortcutStarts(args, "default"));
         Assert.False(Profiles.ShortcutStarts(args, "work"));
