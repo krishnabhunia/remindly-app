@@ -142,6 +142,7 @@ public static class InstallInfo
             var t = link.GetType();
             void Set(string name, object value) => t.InvokeMember(name, System.Reflection.BindingFlags.SetProperty, null, link, new[] { value });
             Set("TargetPath", ExePath);
+            // Exactly this profile, even when it is "default": with no --profile a start opens whichever profile is the default.
             Set("Arguments", Profiles.StartArguments(profile.Id));
             Set("WorkingDirectory", ExeDirectory);
             Set("IconLocation", ExePath + ",0");
@@ -164,16 +165,25 @@ public static class InstallInfo
     {
         try
         {
-            if (profile.Id == Profiles.DefaultId || !Directory.Exists(Desktop)) return;
+            if (!Directory.Exists(Desktop)) return;
             foreach (var path in Directory.GetFiles(Desktop, "Remindly - *.lnk"))
                 if (IsShortcutOf(path, profile.Id)) File.Delete(path);
         }
         catch (Exception ex) { Log.Warn("Could not delete the desktop shortcut of a removed profile: " + ex.Message); }
     }
 
-    public static void OpenUrl(string url)
+    public static void OpenUrl(string url) => TryOpenUrl(url);
+
+    /// <summary>Opens a link with its Windows default app. False (and a log line) when Windows refuses it.</summary>
+    public static bool TryOpenUrl(string url)
     {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { Log.Warn($"Could not open {url}: {ex.Message}"); }
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); return true; }
+        catch (Exception ex)
+        {
+            // The scheme is enough for the log; a shared list's text must not be written there.
+            int cut = url.IndexOf('?');
+            Log.Warn($"Could not open {(cut > 0 ? url[..cut] : url)}: {ex.Message}");
+            return false;
+        }
     }
 }

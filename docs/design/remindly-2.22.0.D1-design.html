@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remindly 2.22.0 · D1 · Share and copy a task list (Windows)</title>
+<style>
+:root{
+  --ink:#14161B; --ink2:#444A57; --ink3:#5F6673; --line:#1A1A1A; --soft:#D9DCE3;
+  --page:#F4F5F8; --card:#FFFFFF;
+  --blue:#1A3E8C; --blue-t:#E6ECF8; --red:#C00000; --red-t:#FBEAEA;
+  --indigo:#4F46E5; --indigo-t:#ECEBFD; --indigo-ink:#3B32B8; --green:#15803D; --green-t:#E6F4EC;
+  --amber:#8A5A00; --amber-t:#FFF4DC; --wa:#128C4B;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 Calibri,Carlito,"Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;color:var(--blue);text-wrap:balance}
+h2{font-size:21px;margin:44px 0 6px;color:var(--blue);border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:16px;margin:22px 0 8px;color:var(--ink)}
+p{margin:6px 0 10px;max-width:96ch}
+.lede{color:var(--ink2);font-size:16px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.tag{font-size:13px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:#fff}
+.tag.red{background:var(--red-t);color:var(--red);font-weight:700}
+.tag.blue{background:var(--blue-t);color:var(--blue);font-weight:700}
+.key{color:var(--red);font-weight:700}
+code,.mono{font:13px/1.45 Consolas,"Cascadia Mono",monospace}
+code{background:#EDEFF3;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:#fff;margin:8px 0 14px}
+th,td{border:1px solid var(--line);padding:7px 9px;vertical-align:top;text-align:left;font-size:14px}
+th{background:var(--blue-t);color:var(--blue);font-weight:700}
+td.n,th.n{width:52px;text-align:center;white-space:nowrap}
+tr.alt td{background:#F1F2F5}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.pill.g{background:var(--green-t);color:var(--green)} .pill.a{background:var(--amber-t);color:var(--amber)}
+.pill.r{background:var(--red-t);color:var(--red)} .pill.b{background:var(--blue-t);color:var(--blue)}
+.cap{font-size:13px;color:var(--ink3);margin:8px 0 0}
+.flag{border:1px solid var(--line);border-left:6px solid var(--red);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.flag > b:first-child{color:var(--red)}
+.note{border:1px solid var(--line);border-left:6px solid var(--blue);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.note > b:first-child{color:var(--blue)}
+.note ol,.flag ol{margin:6px 0 2px;padding-left:22px} .note li,.flag li{margin:3px 0}
+
+/* desktop + windows */
+.desk{background:linear-gradient(160deg,#CBD3E6,#DCE2EE);border:1px solid var(--line);border-radius:12px;padding:18px;position:relative;overflow:hidden}
+.wins{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:980px){.wins{grid-template-columns:minmax(0,1fr)}}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.win{background:#FBFBFC;border:1px solid #1A1A1A;border-radius:9px;box-shadow:0 10px 24px rgba(20,22,27,.22);display:flex;flex-direction:column;min-height:600px;position:relative;font-family:"Segoe UI",system-ui,sans-serif;min-width:0}
+.win.short{min-height:0}
+.titlebar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#EEF0F3;border-bottom:1px solid var(--soft);font-size:13px;border-radius:9px 9px 0 0}
+.titlebar .ico{width:16px;height:16px;border-radius:4px;flex:none;background:var(--indigo)}
+.titlebar .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titlebar .ctl{letter-spacing:10px;color:var(--ink3);font-size:13px}
+.body{display:flex;flex:1;min-height:0}
+.left{width:132px;border-right:1px solid var(--soft);padding:10px 8px;background:#EEF0F3;font-size:13px;flex:none;display:flex;flex-direction:column;border-radius:0 0 0 9px}
+.left .brand{font-weight:700;font-size:16px}
+.left .ver{font-size:12px;color:var(--ink3);margin-bottom:8px}
+.seg{display:inline-flex;border:1px solid var(--soft);border-radius:8px;overflow:hidden;background:#fff;font-size:12.5px}
+.seg span{padding:4px 10px;white-space:nowrap}
+.seg .on{background:var(--indigo-t);color:var(--indigo-ink);font-weight:700}
+.left .seg{display:flex;margin-bottom:8px}.left .seg span{flex:1;text-align:center;padding:4px 2px}
+.left .it{padding:5px 8px;border-radius:6px;margin-bottom:2px;display:flex}
+.left .it b{margin-left:auto;font-weight:400;color:var(--ink3)}
+.left .cur{background:#fff;font-weight:700}
+.left .bot{margin-top:auto}
+.main{flex:1;min-width:0;padding:10px 14px 14px;font-size:13px}
+.crumbs{font-size:12px;color:var(--ink3);margin-bottom:8px}
+.crumbs a{color:var(--indigo);text-decoration:none}
+.head{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-bottom:10px}
+.head .ttl{flex:1;min-width:120px}
+.head .ttl b{font-size:19px;display:block;line-height:1.2}
+.head .ttl small{color:var(--ink3);font-size:12px}
+.acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:5px;border:1px solid #9CA0AA;border-radius:6px;padding:4px 10px;font-size:13px;background:#fff;white-space:nowrap;color:var(--ink);font-family:inherit;line-height:1.4}
+.btn.fill{color:#fff;background:var(--indigo);border-color:var(--indigo);font-weight:600}
+.btn.new{outline:2px solid var(--red);outline-offset:2px}
+.anchor{position:relative;display:inline-block}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.search{border:1px solid var(--soft);border-radius:6px;padding:4px 9px;color:var(--ink3);background:#fff;flex:1;min-width:110px;max-width:220px}
+.composer{display:flex;gap:8px;align-items:center;border:1px solid var(--soft);border-radius:8px;background:#fff;padding:7px 9px;margin-bottom:10px;color:var(--ink3);flex-wrap:wrap}
+.composer .in{flex:1;min-width:90px;border:1px solid var(--soft);border-radius:6px;padding:4px 8px}
+.row{display:flex;align-items:center;gap:8px;border:1px solid var(--soft);border-radius:8px;padding:7px 10px;margin-bottom:6px;background:#fff}
+.row .bx{width:15px;height:15px;border:1.5px solid var(--ink3);border-radius:4px;flex:none}
+.row .due{margin-left:auto;font-size:12px;color:var(--ink3);white-space:nowrap}
+.menu{position:absolute;left:0;top:calc(100% + 6px);width:292px;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 12px 26px rgba(20,22,27,.28);padding:5px;z-index:3;text-align:left}
+.mi{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:6px;white-space:nowrap}
+.mi.hot{background:var(--indigo-t)}
+.mi kbd{margin-left:auto;font:11.5px "Segoe UI",sans-serif;color:var(--ink3)}
+.sep{height:1px;background:var(--soft);margin:4px 0}
+.clear{position:absolute;left:0;right:0;top:75%;border-top:1.5px dashed var(--red);pointer-events:none;z-index:2}
+.clear span{position:absolute;right:8px;top:4px;font-size:11.5px;color:var(--red);background:#FBFBFC;padding:0 5px;border-radius:4px}
+.snack{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:#1B1B1F;color:#fff;border-radius:8px;padding:8px 14px;font-size:13px;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.3);max-width:calc(100% - 20px);overflow:hidden;text-overflow:ellipsis}
+.pad{padding:10px 14px 14px;font:14px/1.5 Consolas,"Cascadia Mono",monospace;white-space:pre;background:#fff;border-radius:0 0 9px 9px;min-height:170px}
+.callout{position:absolute;font:700 12px/1.3 "Segoe UI",sans-serif;color:#fff;background:var(--red);border-radius:6px;padding:2px 8px;z-index:4;white-space:nowrap}
+
+/* share window prototype */
+.screen{display:grid;grid-template-rows:3fr 1fr}
+.stage{display:flex;justify-content:center;padding:6px 0 22px;min-width:0}
+.band{border-top:1.5px dashed var(--red);position:relative;margin:0 -18px}
+.band span{position:absolute;right:12px;top:6px;font-size:12px;color:var(--red);background:rgba(255,255,255,.85);padding:1px 7px;border-radius:4px}
+.dlgwin{width:min(600px,100%);background:#fff;border:1px solid #1A1A1A;border-radius:9px;box-shadow:0 14px 30px rgba(20,22,27,.3);font:13.5px/1.45 "Segoe UI",system-ui,sans-serif;min-width:0}
+.dlgwin .inner{padding:12px 16px 14px}
+.lbl{font-size:12px;color:var(--ink3);margin:10px 0 4px;font-weight:600}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid #9CA0AA;border-radius:999px;padding:4px 12px;background:#fff;font:inherit;cursor:pointer;color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--indigo);border-color:var(--indigo);color:#fff;font-weight:600}
+.chip:focus-visible,.pbtn:focus-visible,.try button:focus-visible,.dlgwin input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.checks{display:flex;gap:4px 18px;flex-wrap:wrap}
+.checks label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.picker{border:1px solid var(--soft);border-radius:8px;max-height:150px;overflow:auto;padding:4px}
+.picker label{display:flex;gap:8px;align-items:center;padding:3px 6px;border-radius:5px;cursor:pointer}
+.picker label:hover{background:#F3F4F8}
+.st{margin-left:auto;font-size:11.5px;font-weight:700;border-radius:999px;padding:0 8px}
+.st.d{background:var(--green-t);color:var(--green)} .st.a{background:var(--indigo-t);color:var(--indigo-ink)}
+.quick{font-size:12px;color:var(--ink3);margin:4px 0 0}
+.quick button{border:0;background:none;color:var(--indigo);font:inherit;cursor:pointer;padding:0 2px;text-decoration:underline}
+.preview{width:100%;border:1px solid #9CA0AA;border-radius:8px;padding:8px 10px;font:14px/1.5 Consolas,"Cascadia Mono",monospace;white-space:pre-wrap;height:190px;overflow:auto;background:#FAFAFC;margin:0}
+.count{font-size:12px;color:var(--ink3);margin:5px 0 0;min-height:18px}
+.count.warn{color:var(--red);font-weight:700}
+.foot{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px;border-top:1px solid var(--soft);padding-top:12px}
+.pbtn{border:1px solid #9CA0AA;border-radius:6px;padding:6px 14px;background:#fff;font:inherit;cursor:pointer;color:var(--ink)}
+.pbtn.fill{background:var(--indigo);border-color:var(--indigo);color:#fff;font-weight:600}
+.pbtn.wa{border-color:var(--wa);color:var(--wa);font-weight:600}
+.pbtn:disabled{color:#8C919B;border-color:#C7CBD3;background:#F1F2F5;cursor:not-allowed}
+.pbtn.left{margin-right:auto}
+.try{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 12px}
+.try button{border:1px solid var(--line);border-radius:999px;background:#fff;padding:4px 12px;font:14px Calibri,Carlito,"Segoe UI",sans-serif;cursor:pointer;color:var(--blue);font-weight:700}
+
+.grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:10px}
+.res{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+.res h4{margin:0 0 2px;font-size:14px;color:var(--blue)}
+.res small{color:var(--ink3);font-size:12.5px;display:block;margin-bottom:6px}
+.res pre{margin:0;font:14px/1.5 Consolas,"Cascadia Mono",monospace;white-space:pre-wrap}
+.minis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:16px;margin-top:10px;align-items:start}
+.mini{background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 20px rgba(20,22,27,.14);padding:8px;font:13px "Segoe UI",system-ui,sans-serif}
+.mini h4{margin:2px 6px 6px;font-size:13px;color:var(--ink3);font-weight:600}
+.mini .mi b.nw{margin-left:auto;font-size:11px;color:var(--red)}
+.set{display:flex;align-items:center;gap:8px;padding:5px 8px;border-top:1px solid var(--soft)}
+.set .tg{margin-left:auto;width:30px;height:16px;border-radius:999px;background:#C7CBD3;position:relative;flex:none}
+.set .tg:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.set .tg.on{background:var(--indigo)} .set .tg.on:after{left:16px}
+@media (max-width:560px){.left{display:none}.wrap{padding:20px 12px 48px}.desk{padding:10px}.band{margin:0 -10px}.menu{width:262px}.pill{white-space:normal}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Remindly for Windows · Share and copy a task list</h1>
+<p class="lede">One new <b>Share</b> button on every task list. It can send or copy the full list, only Active, only Done, hand-picked items, or the item names without status.</p>
+<div class="meta">
+  <span class="tag blue">Design D1 · round 1</span>
+  <span class="tag">Based on release 2.22.0</span>
+  <span class="tag red">Design only · nothing built or queued</span>
+  <span class="tag">Windows app read from code, not run</span>
+</div>
+
+<h2>1. Your six points and where each one is</h2>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>You asked for</th><th>In this design</th><th>Clicks</th></tr>
+<tr><td class="n">1</td><td>Share the full list</td><td>Share ▾ → <b>Share…</b> (opens on Full list)</td><td>2 + the app you pick</td></tr>
+<tr><td class="n">2</td><td>Share a custom list (A, G, H)</td><td>Share ▾ → <b>Choose items…</b> → tick the items</td><td>2 + ticks</td></tr>
+<tr><td class="n">3</td><td>Share only Active</td><td>Share window → <b>Active</b> chip</td><td>3</td></tr>
+<tr><td class="n">4</td><td>Share only Done</td><td>Share window → <b>Done</b> chip</td><td>3</td></tr>
+<tr><td class="n">5</td><td>Share only the items in the list</td><td>Untick <b>Show status</b>: names only, no "- Done" <span class="pill a">see question 1</span></td><td>3</td></tr>
+<tr><td class="n">6</td><td>Copy any of the above and paste anywhere</td><td><b>Copy</b> lines directly in the Share ▾ menu, and a <b>Copy</b> button in the Share window</td><td>2</td></tr>
+</table></div>
+
+<h3>What exists today (release 2.22.0)</h3>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Place</th><th>Share today</th><th>After this design</th></tr>
+<tr><td class="n">1</td><td>Tasks: inside a list, Unsorted, All tasks</td><td><span class="pill r">None</span></td><td>Share ▾ button with all six points</td></tr>
+<tr><td class="n">2</td><td>Learn</td><td><span class="pill r">None</span></td><td>Same Share ▾ button</td></tr>
+<tr><td class="n">3</td><td>Shopping (Buy) lists</td><td><span class="pill g">Yes</span> Share (copy) and WhatsApp, with a preview</td><td>Unchanged <span class="pill a">see question 5</span></td></tr>
+</table></div>
+
+<h2>2. Screen W1 · The Share button inside a list</h2>
+<p>Your example list is used throughout: A to H, four Done and four Active. The <span class="key">red outline marks what is new</span>.</p>
+<div class="desk">
+ <div class="wins">
+
+  <div class="win">
+   <div class="titlebar"><span class="ico"></span><span class="t">Remindly</span><span class="ctl">–▢✕</span></div>
+   <div class="body">
+    <div class="left">
+      <div class="brand">Remindly</div><div class="ver">v2.22.0 ⓘ</div>
+      <div class="seg"><span class="on">Tasks</span><span>Shopping</span></div>
+      <div class="it cur">Tasks <b>4</b></div><div class="it">Learn <b>2</b></div><div class="it">Calls <b>1</b></div>
+      <div class="it bot">Settings</div>
+    </div>
+    <div class="main">
+      <div class="crumbs">← Back &nbsp; <a>Tasks</a> › <a>Lists</a> › My list</div>
+      <div class="head">
+        <div class="ttl"><b>📋 My list</b><small>4 active · 4 done</small></div>
+        <div class="acts">
+          <span class="anchor"><span class="btn new">📤 Share ▾</span>
+            <div class="menu">
+              <div class="mi hot">Copy full list <kbd>Ctrl+Shift+C</kbd></div>
+              <div class="mi">Copy Active only <kbd>4</kbd></div>
+              <div class="mi">Copy Done only <kbd>4</kbd></div>
+              <div class="mi">Copy item names only</div>
+              <div class="sep"></div>
+              <div class="mi">Choose items…</div>
+              <div class="mi">Share… <kbd>WhatsApp, e-mail, more</kbd></div>
+            </div>
+          </span>
+          <span class="btn">Edit list…</span><span class="btn">⋯</span><span class="btn fill">+ New task</span>
+        </div>
+      </div>
+      <div class="tools"><span class="seg"><span class="on">Active 4</span><span>Done 4</span></span><span class="search">Search My list</span></div>
+      <div class="composer"><span class="in">Add a task…</span><span>Adds to My list</span><span class="btn">Add task</span></div>
+      <div class="row"><span class="bx"></span>B<span class="due">Today</span></div>
+      <div class="row"><span class="bx"></span>E<span class="due">Tomorrow</span></div>
+      <div class="row"><span class="bx"></span>F<span class="due">Fri 4 Dec</span></div>
+      <div class="row"><span class="bx"></span>H<span class="due">No date</span></div>
+    </div>
+   </div>
+   <div class="clear"><span>Menu ends above this line · lower 25% kept clear</span></div>
+  </div>
+
+  <div class="col">
+   <div class="win short">
+    <div class="titlebar"><span class="ico"></span><span class="t">Remindly · after "Copy full list"</span><span class="ctl">–▢✕</span></div>
+    <div class="main" style="position:relative;padding-bottom:64px">
+      <div class="head" style="margin-bottom:8px"><div class="ttl"><b>📋 My list</b><small>4 active · 4 done</small></div>
+        <div class="acts"><span class="btn new">📤 Share ▾</span><span class="btn">Edit list…</span><span class="btn">⋯</span></div></div>
+      <div class="row"><span class="bx"></span>B<span class="due">Today</span></div>
+      <div class="row"><span class="bx"></span>E<span class="due">Tomorrow</span></div>
+      <div class="snack">Copied 8 lines · paste it anywhere</div>
+    </div>
+   </div>
+   <div class="win short">
+    <div class="titlebar"><span class="ico" style="background:#3B82C4"></span><span class="t">Untitled – Notepad &nbsp;(pasted with Ctrl+V)</span><span class="ctl">–▢✕</span></div>
+<div class="pad">A - Done
+B - Active
+C - Done
+D - Done
+E - Active
+F - Active
+G - Done
+H - Active</div>
+   </div>
+  </div>
+
+ </div>
+</div>
+<p class="cap">The four Copy lines work in one click with no window. "Choose items…" and "Share…" open the Share window (screen W2).</p>
+
+<h2>3. Screen W2 · The Share window (try it here)</h2>
+<p>This mock-up is live. Use the five buttons to jump to each of your scenarios, or click inside the window. <b>Copy</b> really copies, so you can paste the result into Notepad or WhatsApp to check the text.</p>
+<div class="try" role="group" aria-label="Jump to a scenario">
+  <span>Jump to:</span>
+  <button type="button" data-try="1">1 · Full list</button>
+  <button type="button" data-try="2">2 · Custom A, G, H</button>
+  <button type="button" data-try="3">3 · Active only</button>
+  <button type="button" data-try="4">4 · Done only</button>
+  <button type="button" data-try="5">5 · Item names only</button>
+</div>
+<div class="desk screen">
+ <div class="stage">
+  <div class="dlgwin" id="share">
+   <div class="titlebar"><span class="ico"></span><span class="t">Share the list · My list</span><span class="ctl">✕</span></div>
+   <div class="inner">
+     <div class="lbl" id="l-scope" style="margin-top:0">What to share</div>
+     <div class="chips" role="group" aria-labelledby="l-scope">
+       <button type="button" class="chip" data-scope="all"></button>
+       <button type="button" class="chip" data-scope="active"></button>
+       <button type="button" class="chip" data-scope="done"></button>
+       <button type="button" class="chip" data-scope="custom"></button>
+     </div>
+     <div id="pickwrap" hidden>
+       <div class="lbl">Tick the items to include</div>
+       <div class="picker" id="picker"></div>
+       <p class="quick">Tick: <button type="button" data-pick="all">All</button> · <button type="button" data-pick="none">None</button> · <button type="button" data-pick="active">Active</button> · <button type="button" data-pick="done">Done</button></p>
+     </div>
+     <div class="lbl">Each line</div>
+     <div class="checks">
+       <label><input type="checkbox" id="o-status" checked> Show status ("- Done" / "- Active")</label>
+       <label><input type="checkbox" id="o-head"> List name on top</label>
+       <label><input type="checkbox" id="o-num"> Number the lines</label>
+     </div>
+     <div class="lbl">Preview · exactly what is shared or copied</div>
+     <pre class="preview" id="preview" tabindex="0" aria-live="polite"></pre>
+     <p class="count" id="count"></p>
+     <div class="foot">
+       <button type="button" class="pbtn left" data-act="cancel">Cancel</button>
+       <button type="button" class="pbtn" data-act="more">More apps…</button>
+       <button type="button" class="pbtn" data-act="mail">✉ E-mail</button>
+       <button type="button" class="pbtn wa" data-act="wa">WhatsApp</button>
+       <button type="button" class="pbtn fill" data-act="copy">Copy</button>
+     </div>
+   </div>
+  </div>
+ </div>
+ <div class="band"><span>Lower 25% of the screen kept clear · the picker and preview scroll instead of growing</span></div>
+</div>
+
+<h3>The five results, as text</h3>
+<div class="grid5">
+  <div class="res"><h4>1 · Full list</h4><small>8 lines</small><pre>A - Done
+B - Active
+C - Done
+D - Done
+E - Active
+F - Active
+G - Done
+H - Active</pre></div>
+  <div class="res"><h4>2 · Custom (A, G, H)</h4><small>3 ticked of 8</small><pre>A - Done
+G - Done
+H - Active</pre></div>
+  <div class="res"><h4>3 · Active only</h4><small>4 lines</small><pre>B - Active
+E - Active
+F - Active
+H - Active</pre></div>
+  <div class="res"><h4>4 · Done only</h4><small>4 lines</small><pre>A - Done
+C - Done
+D - Done
+G - Done</pre></div>
+  <div class="res"><h4>5 · Item names only</h4><small>Show status off</small><pre>A
+B
+C
+D
+E
+F
+G
+H</pre></div>
+</div>
+<p class="cap">"Show status" also combines with the others, for example Active only without the word "Active".</p>
+
+<h2>4. Other places the same actions appear</h2>
+<div class="minis">
+  <div class="mini">
+    <h4>Lists page · the ⋯ menu on a list card</h4>
+    <div class="mi">Share… <b class="nw">NEW</b></div>
+    <div class="mi">Copy full list <b class="nw">NEW</b></div>
+    <div class="sep"></div>
+    <div class="mi">Edit list…</div><div class="mi">Pin list</div>
+    <div class="sep"></div>
+    <div class="mi">Delete list…</div>
+  </div>
+  <div class="mini">
+    <h4>Settings → Sharing a list (existing section, new lines)</h4>
+    <div class="mi" style="color:var(--ink3)">Task lists <b class="nw">NEW</b></div>
+    <div class="set">Show status after each task<span class="tg on"></span></div>
+    <div class="set">List name on top<span class="tg"></span></div>
+    <div class="set">Number the lines<span class="tg"></span></div>
+    <div class="mi" style="color:var(--ink3);border-top:1px solid var(--soft)">Shopping lists · unchanged</div>
+  </div>
+</div>
+<div class="scroll"><table style="margin-top:14px">
+<tr><th class="n">SrNo.</th><th>Where</th><th>What appears</th><th>What it shares</th></tr>
+<tr><td class="n">1</td><td>Inside a task list</td><td>Share ▾ button, left of "Edit list…"</td><td>That list</td></tr>
+<tr class="alt"><td class="n">2</td><td>Unsorted</td><td>Share ▾ button</td><td>The unsorted tasks</td></tr>
+<tr><td class="n">3</td><td>All tasks</td><td>Share ▾ button</td><td>Every task, in the order shown on the page</td></tr>
+<tr class="alt"><td class="n">4</td><td>Lists page</td><td>"Share…" and "Copy full list" in each card's ⋯ menu</td><td>That list, without opening it</td></tr>
+<tr><td class="n">5</td><td>Learn</td><td>Share ▾ button</td><td>The learning items</td></tr>
+<tr class="alt"><td class="n">6</td><td>Keyboard</td><td><code>Ctrl+Shift+C</code></td><td>Copies the full open list</td></tr>
+<tr><td class="n">7</td><td>Settings → Sharing a list</td><td>Three switches under a "Task lists" heading</td><td>The starting state of the Share window's options</td></tr>
+</table></div>
+
+<h2>5. Rules the text follows</h2>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Rule</th><th>Behaviour</th></tr>
+<tr><td class="n">1</td><td>Line format</td><td><code>Title - Done</code> or <code>Title - Active</code>, one task per line, as in your example</td></tr>
+<tr class="alt"><td class="n">2</td><td>Order</td><td>The list's own order, Done and Active mixed, as in your example <span class="pill a">question 3</span></td></tr>
+<tr><td class="n">3</td><td>What is never written</td><td>Notes, due dates, reminders, priority <span class="pill a">question 6</span></td></tr>
+<tr class="alt"><td class="n">4</td><td>Personal tasks</td><td>Left out, and the window says how many; the same rule the Shopping share already uses</td></tr>
+<tr><td class="n">5</td><td>Deleted tasks (Bin)</td><td>Never included</td></tr>
+<tr class="alt"><td class="n">6</td><td>Nothing to share</td><td>For example "Done only" on a list with no Done tasks: the menu line is greyed and the window's buttons are disabled with a reason</td></tr>
+<tr><td class="n">7</td><td>Custom picks</td><td>Start with every item ticked; quick links tick All, None, Active or Done</td></tr>
+<tr class="alt"><td class="n">8</td><td>Your data</td><td>Sharing only reads the list. Nothing is changed, moved or synced</td></tr>
+</table></div>
+
+<h3>Where "Share" can send the text</h3>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Button</th><th>What happens</th><th>Confidence</th></tr>
+<tr><td class="n">1</td><td>Copy</td><td>Text goes to the clipboard; paste anywhere with Ctrl+V</td><td><span class="pill g">Same code path as the Shopping share</span></td></tr>
+<tr><td class="n">2</td><td>WhatsApp</td><td>Opens WhatsApp Desktop or WhatsApp Web with the text filled in; you pick the chat</td><td><span class="pill g">Already used for Shopping lists</span></td></tr>
+<tr><td class="n">3</td><td>E-mail</td><td>Opens your default mail app with the list as the message body</td><td><span class="pill a">Unverified on your PC</span> if a long list is cut short, the fallback is Copy then paste</td></tr>
+<tr><td class="n">4</td><td>More apps…</td><td>Opens the Windows Share window (Nearby sharing, Phone Link, Teams, Outlook and others)</td><td><span class="pill a">Unverified</span> the app is not set up for it today; if it cannot be added cleanly, this button is dropped and the other three stay</td></tr>
+</table></div>
+
+<h2>6. Build companions</h2>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Companion</th><th>Plan</th></tr>
+<tr><td class="n">1</td><td>Exception handling</td><td>Clipboard busy, WhatsApp or mail app missing, Share window refused: each shows a plain message and falls back to Copy; the app never closes</td></tr>
+<tr><td class="n">2</td><td>Logging</td><td>Every guarded failure above is written to the app log</td></tr>
+<tr><td class="n">3</td><td>Tests</td><td>Automated: the text for all five scenarios against your exact example, option combinations, personal and deleted tasks left out, empty results, order. On your PC only: paste into Notepad, WhatsApp opening, mail app opening, Windows Share window</td></tr>
+</table></div>
+
+<h2>7. Open questions</h2>
+<div class="flag"><b>Reply by number, or say "defaults" to accept every recommendation.</b>
+<div class="scroll"><table style="margin-top:8px">
+<tr><th class="n">SrNo.</th><th>Question</th><th>Recommended (default)</th><th>Alternative</th></tr>
+<tr><td class="n">1</td><td>Point 5, "only the items present in the list": what should it send?</td><td>The item names only, with no "- Done" or "- Active"</td><td>Only what is on screen at that moment (the open tab plus any search)</td></tr>
+<tr><td class="n">2</td><td>List name and numbering</td><td>Off, so the text matches your example exactly; two switches turn them on</td><td>Always on, like Shopping: "My list:-" then "1. A - Done"</td></tr>
+<tr><td class="n">3</td><td>Order of the full list</td><td>The list's own order, Done and Active mixed</td><td>Active first, then Done</td></tr>
+<tr><td class="n">4</td><td>Share buttons</td><td>Copy, WhatsApp, E-mail, More apps…</td><td>Only Copy and WhatsApp</td></tr>
+<tr><td class="n">5</td><td>Which pages get it</td><td>Tasks (lists, Unsorted, All tasks) and Learn. Shopping keeps today's share</td><td>Also give Shopping lists the Active / Done / Choose items chips</td></tr>
+<tr><td class="n">6</td><td>Extra detail on each line</td><td>None: title and status only</td><td>A switch to add the due date, e.g. "B - Active - 4 Dec"</td></tr>
+</table></div>
+</div>
+
+<div class="note"><b>What happens next</b>
+<ol>
+<li>You reply with corrections or "approved". Up to three correction rounds.</li>
+<li>Nothing is built until you say "build". It then goes through your GHPR workflow as one Windows pull request.</li>
+<li>Version: the next free number when the build starts. PRs #35 (2.23.0) and #37 (2.24.0) are still open, so this would be 2.25.0 if both merge first.</li>
+</ol>
+</div>
+
+</div>
+<script>
+(function(){
+  var LIST='My list';
+  var items=[['A',1],['B',0],['C',1],['D',1],['E',0],['F',0],['G',1],['H',0]].map(function(x,i){return{id:i,t:x[0],done:!!x[1]}});
+  var st={scope:'all',picked:new Set(items.map(function(i){return i.id}))};
+  var $=function(s){return document.querySelector(s)}, $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+  var oStatus=$('#o-status'),oHead=$('#o-head'),oNum=$('#o-num'),preview=$('#preview'),count=$('#count'),picker=$('#picker');
+  var said='';
+
+  function rows(){
+    return items.filter(function(i){
+      return st.scope==='all'||(st.scope==='active'&&!i.done)||(st.scope==='done'&&i.done)||(st.scope==='custom'&&st.picked.has(i.id));
+    });
+  }
+  function text(r){
+    var lines=r.map(function(i,n){return (oNum.checked?(n+1)+'. ':'')+i.t+(oStatus.checked?' - '+(i.done?'Done':'Active'):'')});
+    return (oHead.checked?LIST+':-\n\n':'')+lines.join('\n');
+  }
+  function buildPicker(){
+    picker.textContent='';
+    items.forEach(function(i){
+      var l=document.createElement('label'),c=document.createElement('input'),s=document.createElement('span');
+      c.type='checkbox';c.checked=st.picked.has(i.id);
+      c.addEventListener('change',function(){c.checked?st.picked.add(i.id):st.picked.delete(i.id);said='';render()});
+      s.className='st '+(i.done?'d':'a');s.textContent=i.done?'Done':'Active';
+      l.appendChild(c);l.appendChild(document.createTextNode(i.t));l.appendChild(s);picker.appendChild(l);
+    });
+  }
+  function render(){
+    var act=items.filter(function(i){return !i.done}).length,dn=items.length-act;
+    var labels={all:'Full list · '+items.length,active:'Active · '+act,done:'Done · '+dn,custom:'Choose items · '+st.picked.size+' of '+items.length};
+    $$('.chip').forEach(function(b){b.textContent=labels[b.dataset.scope];b.setAttribute('aria-pressed',String(b.dataset.scope===st.scope))});
+    $('#pickwrap').hidden=st.scope!=='custom';
+    var r=rows(),empty=r.length===0;
+    preview.textContent=empty?'':text(r);
+    $$('.foot .pbtn').forEach(function(b){if(b.dataset.act!=='cancel')b.disabled=empty});
+    var d=r.filter(function(i){return i.done}).length;
+    count.className='count'+(empty?' warn':'');
+    count.textContent=said||(empty?'Nothing to share · tick at least one item.':r.length+(r.length===1?' line · ':' lines · ')+d+' done · '+(r.length-d)+' active');
+  }
+  function copy(t){
+    if(navigator.clipboard&&navigator.clipboard.writeText){return navigator.clipboard.writeText(t).then(function(){return true},function(){return legacy(t)})}
+    return Promise.resolve(legacy(t));
+  }
+  function legacy(t){
+    try{var ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();var ok=document.execCommand('copy');ta.remove();return ok}catch(e){return false}
+  }
+  $$('.chip').forEach(function(b){b.addEventListener('click',function(){st.scope=b.dataset.scope;said='';if(st.scope==='custom')buildPicker();render()})});
+  [oStatus,oHead,oNum].forEach(function(c){c.addEventListener('change',function(){said='';render()})});
+  $$('[data-pick]').forEach(function(b){b.addEventListener('click',function(){
+    var k=b.dataset.pick;st.picked=new Set(items.filter(function(i){return k==='all'||(k==='active'&&!i.done)||(k==='done'&&i.done)}).map(function(i){return i.id}));
+    said='';buildPicker();render()})});
+  $$('.foot .pbtn').forEach(function(b){b.addEventListener('click',function(){
+    var a=b.dataset.act,n=rows().length;
+    if(a==='copy'){copy(preview.textContent).then(function(ok){said=ok?'Copied '+n+(n===1?' line':' lines')+' · paste it anywhere (Ctrl+V).':'This page could not reach the clipboard here. Select the preview text and press Ctrl+C.';render()});return}
+    said=a==='wa'?'In the app: WhatsApp opens with this text filled in; you pick the chat.'
+      :a==='mail'?'In the app: your mail app opens with this text as the message.'
+      :a==='more'?'In the app: the Windows Share window opens with this text.'
+      :'In the app: the window closes and nothing is shared.';
+    render()})});
+  $$('[data-try]').forEach(function(b){b.addEventListener('click',function(){
+    var n=b.dataset.try;oStatus.checked=n!=='5';oHead.checked=false;oNum.checked=false;said='';
+    st.scope=n==='2'?'custom':n==='3'?'active':n==='4'?'done':'all';
+    st.picked=new Set(n==='2'?[0,6,7]:items.map(function(i){return i.id}));
+    if(st.scope==='custom')buildPicker();render();
+    document.getElementById('share').scrollIntoView({block:'nearest',behavior:'smooth'})})});
+  render();
+})();
+</script>
+</body>
+</html>

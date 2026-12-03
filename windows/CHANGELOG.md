@@ -4,7 +4,7 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
-## 2.24.1 — phone and PC stay in step (02-Dec-2026)
+## 2.27.1 — phone and PC stay in step (03-Dec-2026)
 
 ### Fixed
 - **A change on your phone reaches the PC within seconds**, whatever the two clocks say. The PC now listens
@@ -27,6 +27,64 @@ section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes 
 
 ### Still not synced
 - Cities, chains and products stay on each device.
+
+## 2.27.0 — Separate Update and Downgrade windows (03-Dec-2026)
+
+### New
+- **Update window.** It lists only versions newer than the one you run, with the filters **All**, **New Release** and
+  **Beta Updates**; each filter shows how many versions it holds and the newest release is already chosen. The
+  **Update to vx.y.z** button at the top right and **Settings → Updates → Update…** open it.
+- **Downgrade window.** It lists only older versions, with **All Older Version**, **Old Beta Version** and
+  **Old Release Version**. Only **Settings → Updates → Downgrade…** opens it.
+
+### Changed
+- **Version history is now two windows.** Updating and going back are separate, so an older version never shows up
+  where you look for an update.
+- **Fewer questions for a release, more for a step back.** A release update installs once you press
+  **Update to vx.y.z**. A beta asks once more, and a downgrade always asks. Your data is backed up first, as before.
+
+
+## 2.26.0 — Remove any profile; choose the default profile (03-Dec-2026)
+
+### New
+- **★ Make default** in Settings → Profiles. The default profile is the one the Start-menu icon, an old shortcut
+  and Windows start-up open. The profile menu marks it with ★ and Settings shows a **★ Default** label.
+
+### Changed
+- **Any profile can be removed**, the first one too. Its folder is kept for 30 days in `profiles\_removed\`,
+  exactly like the others. The Google account and its cloud data are not touched.
+- **The profile of this window can be removed** from its own Settings: the window closes and the default profile opens.
+- **Removing the default profile** asks which profile becomes the default (the first other one is pre-selected).
+- **Removing the last profile** starts Remindly again with one new empty profile called "Profile", not signed in.
+- A desktop shortcut of the first profile now always opens that profile, even when another profile is the default.
+
+### Good to know
+- Going back to a version older than 2.26.0 after removing the first profile, or with another profile as the
+  default, opens the first profile from the Start menu again. The version picker says so before it changes version.
+- Android: the active Google ID can now be removed too. The phone signs out of it, keeps a backup of its data,
+  removes it and switches to the ID you choose.
+## 2.25.0 — Share and copy a task list (03-Dec-2026)
+
+### New
+- **Share ▾** inside every task list, on Unsorted, All tasks and Learn. The text is one task per line, for example
+  `Pay rent - Done` and `Call the bank - Active`.
+- **One-click copies** in the Share ▾ menu: **Copy full list**, **Copy Active only**, **Copy Done only** and
+  **Copy item names only**. Paste the result anywhere with Ctrl+V. **Ctrl+Shift+C** copies the full open list.
+- **Share window** (Share ▾ → Share… or Choose items…): choose **Full list**, **Active**, **Done** or **Choose items**
+  and tick the tasks you want. Three switches set each line: Show status, List name on top, Number the lines.
+  The preview shows exactly what is sent. Then **Copy**, **WhatsApp** or **E-mail**.
+- **Lists page:** each list card's ⋯ menu has **Share…** and **Copy full list**, so a list can be shared without opening it.
+- **Settings → Sharing a list → Task lists:** three switches set how the Share window opens and what the one-click
+  copies write.
+
+### Good to know
+- Only the task name and its status are written. Notes, due dates, reminders and priority are never shared.
+  Personal tasks are left out and the message says how many.
+- The order is the page's sort with Done and Active mixed: by due date, then tasks without a date in the order added.
+- A very long list cannot be handed to WhatsApp or a mail app as a link. Remindly copies it instead and tells you to paste it.
+- Sharing only reads the list. Nothing is changed, moved or synced.
+- The design's fourth button, **More apps…** (the Windows Share window), is not in this version: it needs a change to
+  how Remindly is built. Shopping lists keep the share they already had.
 
 ## 2.24.0 — Android account switcher; no change on Windows (02-Dec-2026)
 

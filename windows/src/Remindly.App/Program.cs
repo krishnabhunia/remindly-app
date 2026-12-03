@@ -15,12 +15,16 @@ public sealed class StartOptions
     /// <summary>CI: open every screen, save screenshots into this folder, exit 0 on success.</summary>
     public string? SmokeTest { get; private set; }
     public string? DataDir { get; private set; }
-    /// <summary>Which profile this start is for (none = the first profile).</summary>
+    /// <summary>Which profile this start is for (none = the default profile).</summary>
     public string? Profile { get; private set; }
     /// <summary>The Windows Run entry: start every profile marked "Start with Windows", hidden in the notification area.</summary>
     public bool Autostart { get; private set; }
     /// <summary>A new profile opened for a Google ID that is already signed in: go straight to the account check.</summary>
     public bool CloudSetup { get; private set; }
+    /// <summary>The hand-over that removes a profile from its own window: wait for that window to close, remove it, open the default.</summary>
+    public string? FinishRemove { get; private set; }
+    /// <summary>With <see cref="FinishRemove"/>: the profile that becomes the default when the removed one was it.</summary>
+    public string? NewDefault { get; private set; }
 
     public void SetTray(bool hidden) => Tray = hidden;
 
@@ -39,6 +43,8 @@ public sealed class StartOptions
                 case "--profile": if (i + 1 < args.Length) o.Profile = args[++i]; break;
                 case "--autostart": o.Autostart = true; break;
                 case "--cloud-setup": o.CloudSetup = true; break;
+                case "--finish-remove": if (i + 1 < args.Length) o.FinishRemove = args[++i].Trim().ToLowerInvariant(); break;
+                case "--new-default": if (i + 1 < args.Length) o.NewDefault = args[++i].Trim().ToLowerInvariant(); break;
             }
         }
         return o;
@@ -60,6 +66,14 @@ public static class Program
         // Setup (and the uninstaller) close every profile that is running, not only the first.
         if (opts.Exit)
             return SingleInstance.RequestExit(ProfileHub.KnownIds(), TimeSpan.FromSeconds(20)) ? 0 : 1;
+
+        if (opts.FinishRemove != null)
+        {
+            // Runs as no profile: it takes no profile lock and logs outside every profile folder (one of them is being moved).
+            AppPaths.LogDirOverride = Profiles.RemovedRoot(AppPaths.BaseRoot);
+            Log.Info($"Profile hand-over: remove {opts.FinishRemove}" + (opts.NewDefault != null ? $", new default {opts.NewDefault}" : ""));
+            return ProfileHub.FinishRemove(opts.FinishRemove, opts.NewDefault);
+        }
 
         var profileId = (opts.Profile ?? Profiles.DefaultId).Trim().ToLowerInvariant();
         if (opts.SmokeTest != null) profileId = Profiles.DefaultId;
@@ -131,9 +145,14 @@ public static class Program
         try { list = ProfileStore.Load(); }
         catch (Exception ex)
         {
-            Log.Error("The profile list could not be read at start-up; starting the first profile", ex);
+            Log.Error("The profile list could not be read at start-up; starting the default profile", ex);
             list = Profiles.Normalize(null);
         }
+
+        // A plain start (Start menu, an old shortcut, Windows start-up, the restart after an update) opens the default profile.
+        bool plain = opts.Profile == null;
+        var plainId = Profiles.DefaultOf(list).Id;
+        if (plain) profileId = plainId;
 
         if (!Profiles.IsValidId(profileId) || Profiles.Find(list, profileId) == null)
         {
@@ -148,27 +167,27 @@ public static class Program
         {
             // Windows start-up: every marked profile, hidden in the notification area.
             var ids = Profiles.AutostartIds(list);
-            foreach (var id in ids.Where(i => i != Profiles.DefaultId)) ProfileHub.Launch(id, tray: true);
-            if (!ids.Contains(Profiles.DefaultId)) return 0;
-            profileId = Profiles.DefaultId;
+            foreach (var id in ids.Where(i => i != plainId)) ProfileHub.Launch(id, tray: true);
+            if (!ids.Contains(plainId)) return 0;
+            profileId = plainId;
             opts.SetTray(true);
             return null;
         }
 
-        if (opts.Updated && profileId == Profiles.DefaultId)
+        if (opts.Updated && plain)
         {
             // First start after an update or Setup: wait until every old copy is gone, then reopen the same set of
             // profiles — the ones hidden in the notification area come back hidden. With no notes (an update from a
-            // version without profiles) this start simply continues as the first profile.
+            // version without profiles) this start simply continues as the default profile.
             var known = ProfileHub.KnownIds();
             if (!SingleInstance.WaitUntilNoneRunning(known, TimeSpan.FromSeconds(20)))
                 Log.Warn("After the update an older Remindly is still running; continuing anyway");
             var plan = ProfileStore.TakeReopen(list, Clock.NowMs());
             if (plan.Count > 0)
             {
-                var mine = plan.FirstOrDefault(p => p.Id == Profiles.DefaultId);
+                var mine = plan.FirstOrDefault(p => p.Id == plainId);
                 bool announced = mine != null;   // exactly one profile says "Remindly updated"
-                foreach (var other in plan.Where(p => p.Id != Profiles.DefaultId))
+                foreach (var other in plan.Where(p => p.Id != plainId))
                 {
                     ProfileHub.Launch(other.Id, tray: other.Hidden, updated: !announced);
                     announced = true;

@@ -3,7 +3,7 @@
 Everything below is code- and unit-test-verified but has NEVER run on a real phone.
 Order chosen so the urgent OEM fix is proven first. Tick each ☐; anything odd → screenshot + Error Logs.
 
-## Z. PHONE AND PC STAY IN STEP (2.24.1, issue #23) — one phone + one Windows PC, same Google ID
+## Z. PHONE AND PC STAY IN STEP (2.27.1, issue #23) — one phone + one Windows PC, same Google ID
 
 Code- and test-verified (engine against an in-memory Firestore and the Firestore emulator; Android rules in
 `SyncRulesTest` / `SyncStampsStoreTest`). The Firestore listeners on a real phone and production rules are
@@ -200,6 +200,53 @@ X9 ☐ Error Logs. EXPECT: a "PERM … refused" line for each refusal in X2–X7
 X10 ☐ ⚑ Notifications denied (from X2): set a 1-minute Alarm item. Record what actually happens:
       sound yes/no, card yes/no. (Android normally hides the full-screen card when notifications are
       off. The permission text says "alarms may still sound" — confirm or correct it.)
+
+## SH. WINDOWS: SHARE AND COPY A TASK LIST (2.25.0, issue #38) — one PC; WhatsApp Desktop or Web; a mail app
+
+Automated: the text of all five scenarios, the order, the tasks left out, the messages, the link limit and the window
+placement (Core tests with negative controls); the menus, the Share window, its chips, picker, switches and buttons
+open and work in CI, where no browser or mail app is started. NOT automated: everything below — nobody has looked at
+these screens or pasted the text on a real PC yet.
+Make a list "My list" with tasks A to H; tick A, C, D and G so they are Done.
+
+THE BUTTON AND THE MENU
+SH1 ☐ Open "My list". EXPECT: a "Share ▾" button left of "Edit list…". ⚑ Look at it in all four designs
+      (Settings → Appearance), also with the window made narrow. Not seen on a screen yet.
+SH2 ☐ Click Share ▾. EXPECT: Copy full list (Ctrl+Shift+C) · Copy Active only (4) · Copy Done only (4) ·
+      Copy item names only · Choose items… · Share…. The menu ends above the lower quarter of the window.
+SH3 ☐ Copy full list, then paste in Notepad (Ctrl+V). EXPECT: eight lines, "A - Done" … "H - Active", one per line,
+      and the message "Copied 8 lines · paste it anywhere". Paste also into Word and a browser text box.
+SH4 ☐ Copy Active only → B, E, F, H. Copy Done only → A, C, D, G. Copy item names only → A to H with no status.
+SH5 ☐ Press Ctrl+Shift+C inside the list, then paste. EXPECT: the same eight lines as SH3.
+SH6 ☐ Open a list with no Done task and click Share ▾. EXPECT: "Copy Done only" is greyed.
+
+THE SHARE WINDOW
+SH7 ☐ Share ▾ → Share…. EXPECT: "Full list · 8" selected, the preview shows the eight lines, the summary reads
+      "8 lines · 4 done · 4 active". ⚑ The window ends above the lower quarter of the screen; with a second monitor,
+      note where it opens.
+SH8 ☐ Click Active, then Done. EXPECT: the preview changes to four lines each time.
+SH9 ☐ Click Choose items. EXPECT: a list of A to H with a Done or Active tag, all ticked. Untick all but A, G, H.
+      EXPECT: preview "A - Done / G - Done / H - Active", chip "Choose items · 3 of 8".
+SH10 ☐ Tick: None. EXPECT: Copy, WhatsApp and E-mail greyed and "Nothing to share · tick at least one item." in red.
+SH11 ☐ Untick "Show status" → names only. Tick "List name on top" and "Number the lines" → "My list:-", a blank
+      line, "1. A - Done" ….
+SH12 ☐ Copy. EXPECT: the window closes, the message counts the lines, and the paste matches the preview.
+SH13 ☐ ⚑ WhatsApp. EXPECT: WhatsApp Desktop or Web opens with the text filled in and asks for the chat. If nothing
+      opens: the list was copied instead and a message says so.
+SH14 ☐ ⚑ E-mail. EXPECT: your mail app opens a new message, subject "My list", the lines as the body, one per line.
+      With no mail app set up: the list is copied instead and a message says so.
+SH15 ☐ ⚑ A long list (about 150 tasks): WhatsApp and E-mail. EXPECT: "This list is too long to hand to WhatsApp
+      directly, so it was copied…". Then try a list of about 60 tasks: if WhatsApp or the mail app opens with the
+      text cut short, report it — the limit (2,000 characters) is then too high for this PC.
+
+OTHER PLACES
+SH16 ☐ Lists page: ⋯ on a list card. EXPECT: Share… and Copy full list on top, then Edit, Pin, Delete. The Unsorted
+      card has a ⋯ with those two lines only.
+SH17 ☐ All tasks, Unsorted and Learn each have Share ▾ and share what that page holds.
+SH18 ☐ Mark one task Personal. EXPECT: it is left out and the message ends "(1 Personal task left out)".
+SH19 ☐ Settings → Sharing a list → Task lists: switch "Number the lines" on, close and reopen Remindly. EXPECT: still
+      on; Copy full list now writes "1. A - Done"; the Share window opens with it ticked. Switch it off again.
+SH20 ☐ After all of the above, on the phone: the list and its tasks are unchanged (sharing only reads).
 
 ## AS. ANDROID ACCOUNT SWITCHER (2.24.0, issue #36) — one phone, TWO Google IDs: "first" and "second"
 
@@ -748,3 +795,20 @@ For every persisted change below: act → verify → save/close and reopen → v
 - ☐ Sync create/rename/delete between two devices, including a device with older preferences. No duplicate lists or resurrected deleted lists; tasks retain their reminder state.
 - ☐ Global Lists before tasks and Tasks Inherit/On/Off all round-trip. Classic mode retains tasks and lists; switch back to lists-first and verify membership. Discard/reset preferences retain lists.
 - ☐ Share a task into the app. Home asks to choose a list; opening a list prefills the task editor there. Dismiss clears the pending share. Existing Tasks shared inbox is accessible.
+
+# D1 — Any profile removable, default profile changeable (2.26.0, 3-Dec-2026)
+
+Code- and unit-test-verified (Windows Core tests + gate, Android unit test, UI smoke test in CI); everything below is device-only.
+
+| SrNo. | Platform | Step | Expect |
+|---|---|---|---|
+| 1 | Windows | Three profiles (Home = first, Work, Family). Settings → Profiles on Work → **★ Make default** on Family. | Family shows **★ Default**; the profile menu shows ★ beside Family. |
+| 2 | Windows | Close all windows; click the Start-menu Remindly icon. | Family opens (not Home). |
+| 3 | Windows | Desktop shortcut created for Home before step 1 → double-click. | Home opens (the shortcut names it exactly). |
+| 4 | Windows | From Work: Remove **Family** (the default) → pick Work as new default. | Family closes; folder in `profiles\_removed\family-<date>`; Work shows ★ Default. |
+| 5 | Windows | From Home's own window: Remove **Home**. | Home closes; Work (default) comes to the front; Home's files are in `profiles\_removed\default-<date>`; `profiles.json`, `updates\`, `profiles\` stay in `%LOCALAPPDATA%\Remindly`. |
+| 6 | Windows | Remove Work from its own window (last profile). | Remindly reopens with one empty profile "Profile", not signed in. |
+| 7 | Windows | Ticked Start with Windows on no profile but the Run entry exists → sign out / in to Windows. | The default profile starts in the tray. |
+| 8 | Windows | Settings → Updates → choose 2.25.0 after step 5. | The confirmation warns that the first profile was removed and the Start menu opens an empty profile. |
+| 9 | Android | Two IDs saved, Home active → ⋮ on Home → Remove from this phone → choose Work → Remove. | Signed out of Home, backup listed in Backup & Restore → set-aside data, Home gone, phone switches to Work (chooser only if Google asks). |
+| 10 | Android | Only one ID saved, active → Remove. | Phone stays on "This phone, no account"; backup kept. |

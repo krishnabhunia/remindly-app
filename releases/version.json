@@ -1,9 +1,9 @@
 {
-  "versionCode": 224009999,
-  "versionName": "2.24.0",
-  "apk": "Remindly_2.24.0.apk",
-  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.24.0/Remindly_2.24.0.apk",
-  "sha256": "397e0068d15b709cfce2fb7d73fd358e1244f27d71a684f17e9f9e2775488b1c",
-  "sizeBytes": 16699205,
-  "notes": "Good to know\n\u2022 This version adds the account switcher to the Android app (up to five Google IDs on one phone, one active at a time).\n\u2022 Nothing changed in Remindly for Windows. Profiles (one window per Google ID) arrived in 2.23.0."
+  "versionCode": 227009999,
+  "versionName": "2.27.0",
+  "apk": "Remindly_2.27.0.apk",
+  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.27.0/Remindly_2.27.0.apk",
+  "sha256": "9becaf3c0e0997b3d4d7d78bf02c07d448fb398440e9a21325515bc0e9d41557",
+  "sizeBytes": 16700925,
+  "notes": "New\n\u2022 Update window. It lists only versions newer than the one you run, with the filters All, New Release and Beta Updates; each filter shows how many versions it holds and the newest release is already chosen. The Update to vx.y.z button at the top right and Settings \u2192 Updates \u2192 Update\u2026 open it.\n\u2022 Downgrade window. It lists only older versions, with All Older Version, Old Beta Version and Old Release Version. Only Settings \u2192 Updates \u2192 Downgrade\u2026 opens it.\nChanged\n\u2026"
 }

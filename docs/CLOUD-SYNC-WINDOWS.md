@@ -59,7 +59,7 @@ Windows Data Protection API on the signed-in user's Windows profile.
   entries in that PC's Bin while retaining deletion tombstones for Android. Android's
   own retention and Bin behavior are unchanged; an individual permanently deleted
   record can remain visible in the Android Bin until its normal expiry.
-- **How Windows learns what the cloud holds (since 2.24.1, issue #23).** A live Firestore
+- **How Windows learns what the cloud holds (since 2.27.1, issue #23).** A live Firestore
   listener (the gRPC `Listen` call the Android SDK's snapshot listeners use) keeps a copy of
   `items`, `calls`, `places`, `shops` and `settings/app`. Every change arrives within seconds,
   **whatever `updatedAt` the writing device stamped on it** — including a phone that put an

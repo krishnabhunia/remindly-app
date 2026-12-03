@@ -258,6 +258,10 @@ public sealed record AppSettings
     public long UpdateLastCheck { get; init; }
     public bool StartWithWindows { get; init; }
     public bool CloseToTray { get; init; } = true;
+    // Sharing a task list as text (2.25): how the Share window opens and what the one-click Copy lines write.
+    public bool TaskShareStatus { get; init; } = true;
+    public bool TaskShareHeading { get; init; }
+    public bool TaskShareNumbers { get; init; }
     public bool CloudSyncEnabled { get; init; }
     public bool CloudSyncSetupComplete { get; init; }
     /// <summary>The Firebase uid this PC's data belongs to (login check, 2.22). Empty = never linked to an ID.</summary>

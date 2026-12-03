@@ -148,7 +148,7 @@ Tests for round 10 (Android, 2 added, 711 in total).
 Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.
-Fixed in 2.24.1 (issue #23): an app start no longer uploads before the server has answered, and never over a newer cloud copy; Windows listens live and re-sends a newer copy a phone overwrote. Device checks: DEVICE-CHECKLIST section Z.
+Fixed in 2.27.1 (issue #23): an app start no longer uploads before the server has answered, and never over a newer cloud copy; Windows listens live and re-sends a newer copy a phone overwrote. Device checks: DEVICE-CHECKLIST section Z.
 
 DECIDED 2 December 2026 (Krishna: "proceed with your recommendation", questions 25 to 27)
 
@@ -385,6 +385,49 @@ KNOWN LIMITS (not fixed here)
 7. Automatic changes and the cloud. After a switch back the catch-up waits for the cloud read (finding 17), except when that read fails at the first try: then it runs on the phone's own copy, and a change another device made to one of those few records (an overdue repeat, a task due back) while the account was paused can lose to it once the phone is online again. App start, midnight and restart of the phone run the same automatic changes without reading first, as they always have (issue #23).
 5. After a failed login check of a newly added ID, "Sign out" lands on "This phone · No account", not on the previous ID; switch back from ☰ → ACCOUNT.
 6. List sharing (shared lists) restarts for the active ID; shares of a paused ID are not shown until it is active again.
+
+## Approved request — Windows: share and copy a task list (2 December 2026, unreleased PR, issue #38)
+
+Krishna (2-Dec-2026): "In the Remindly windows app, I don't have provision to share things. 1. I want provision to share the full list (A - Done, B - Active …). 2. I want to share custom list (A, G, H). 3. … only Active list. 4. … only Done list. 5. … only the items present in the list. 6. I want provision to copy the above scenarios also and I can paste anywhere. Pls first show me the designs and then I will approve." Design `docs/design/remindly-2.22.0.D1-design.html` (round 1) was delivered the same day. He replied "Perfect, use skills GHPR and build": the build trigger, with every recommended default of the design's six open questions.
+
+WHAT EXISTED (read in 2.22.0 and again in 2.24.0): Shopping lists had Share (copy), WhatsApp and a preview (`ShareWindow`, `ShopLists.ShareText`). Tasks and Learn had nothing.
+
+THE DEFAULTS HE ACCEPTED: (1) point 5 means the item names only, with no "- Done" / "- Active"; (2) no list name and no numbers unless switched on; (3) the list's own order with Done and Active mixed; (4) buttons Copy, WhatsApp, E-mail, More apps…; (5) Tasks (lists, Unsorted, All tasks) and Learn, Shopping unchanged; (6) title and status only on each line.
+
+| SrNo. | What was built | Files |
+|---|---|---|
+| 1 | Pure share rules: one-line titles, who is shareable, the order, the four scopes, the line and the text, the messages, the WhatsApp and mail links with their length limit, the window placement rule | new `windows/src/Remindly.Core/TaskShare.cs` |
+| 2 | Three PC-only switches (`TaskShareStatus` on, `TaskShareHeading` off, `TaskShareNumbers` off); never published to the phone | `Remindly.Core/Models.cs` |
+| 3 | The Share window (W2): four chips, the picker with All / None / Active / Done, three line switches, live preview, summary, Cancel on the left, E-mail · WhatsApp · Copy on the right | new `Remindly.App/Views/TaskShareWindow.cs` |
+| 4 | Guarded actions: copy, quick copy, WhatsApp, e-mail, each falling back to Copy | `TaskShareWindow.cs` (`TaskShareActions`) |
+| 5 | Share ▾ button and menu (W1), `Ctrl+Shift+C`, Share… and Copy full list in the list card ⋯ menu (Unsorted gets a menu with those two lines) | `Remindly.App/Views/TaskListNavigation.cs` |
+| 6 | A left-hand button slot in the shared editor chrome (empty for every other editor) | `Remindly.App/Views/EditorWindow.cs` |
+| 7 | `TryOpenUrl` reports whether Windows opened a link; the log keeps only the part before `?` | `Remindly.App/Services/InstallInfo.cs` |
+| 8 | Settings → Sharing a list → Task lists: three switches in the existing section (no second sharing section) | `Remindly.App/Views/SettingsView.cs` |
+
+THE RULES AS BUILT
+1. Line: `Title - Done` / `Title - Active`. A title is always one line (line breaks and runs of spaces become one space).
+2. Order: the page's sort (the phone's sort for the tab) applied to the whole list, status ignored. DATE (the default): by due date, then tasks without a date in the order added. PRIORITY, GROUP (All tasks and Learn only) and NONE follow the page's groups.
+3. Left out: deleted tasks, Personal tasks (counted and named in the message) and a task with an empty title.
+4. What Share ▾ shares: every task of the open page, Active and Done, whatever the search box holds (default 1 rejected "only what is on screen").
+5. The one-click copies and `Ctrl+Shift+C` follow the three Settings switches; "Copy item names only" always drops the status.
+6. A link to WhatsApp or the mail app is at most 2,000 characters (`TaskShare.LinkLimit`). A longer list is copied instead and the message says to paste it.
+7. Window: at most three quarters of the screen tall and moved up so it ends above the lower quarter (the 25% rule); the picker and the preview scroll.
+
+⚑ BEHAVIOUR CHANGES (stated before release)
+1. ⚑ "More apps…" (the Windows Share window) is NOT built. The design said it would be dropped if it could not be added cleanly. It needs the app compiled against the Windows 10 SDK (`net8.0-windows10.0.x`), which changes the build of the whole app and its download size, and it cannot be seen working outside a real PC. Offered as its own PR.
+2. ⚑ Copy, WhatsApp and E-mail close the Share window and the main window confirms ("Copied 8 lines · paste it anywhere"). The design's live mock-up stayed open after Copy.
+3. ⚑ A list card's ⋯ menu now starts with Share… and Copy full list; the same two lines are in the ⋯ menu inside a list. The Unsorted card gets a ⋯ menu for the first time (those two lines only).
+4. ⚑ `Ctrl+Shift+C` is taken by the Tasks and Learn pages (it had no meaning before).
+5. ⚑ A link that fails to open is now logged without its text (`InstallInfo.TryOpenUrl`); before, the whole link was written to the log, including a shared Shopping list.
+6. Global only, no per-tab setting: the three switches apply to Tasks and Learn alike (flagged against the global-and-per-tab rule).
+
+COMPANIONS
+1. Exception handling: every share path is guarded (menu build, quick copy, window open, preview, Copy, WhatsApp, E-mail, window placement). A busy clipboard, a missing WhatsApp or mail app and a too-long list each give a plain message; WhatsApp and E-mail fall back to Copy.
+2. Logging: every guarded failure writes `Log.Error` or `Log.Warn`.
+3. Tests: 16 Core tests (`TaskShareTests.cs`) — the five scenarios against his exact example, options, settings round trip and old data files, Personal and deleted tasks, title-only content, one-line titles, the four sorts, stability, messages, links and their limit, window placement. Negative controls recorded: with the Personal filter removed, with the link limit removed and with the custom pick ignored, one test fails each time. UI smoke test (`TaskWorkspaceSmoke.ShareAndCopy`): the menus, the counts, the shortcut, the four one-click copies, the Share window's chips, picker, switches, empty state, summary, WhatsApp and E-mail links, Copy, the too-long fallback, Learn, Settings, and "no task changed". It starts no browser and no mail app.
+
+NOT PROVEN WITHOUT A REAL PC (device checklist section SH): the look of the button, menu and window in the four designs; pasting into Notepad, Word, a browser; WhatsApp Desktop or Web opening with the text; the mail app opening with subject and body; the 2,000-character limit being the right number on his PC; the window position with two monitors.
 
 ## NOTE — clock drift in old dates (recorded 08-Aug-2026, Krishna's decision: leave dates, add this note)
 Entries logged before v1.83 carry dates up to 17-Aug-2026 because an earlier session ran on a
@@ -4396,3 +4439,23 @@ Also in v1.2: versionCode 3 · installs **in place** over v1.1 (same permanent k
 ## Approved unified releases — 2026-10-08
 
 User approved applying version.md and workflow.md to all platforms. Android and Windows share automatic semantic versions, a single verified package workflow, startup update checks, and an optional beta channel. macOS is explicitly an empty reserved folder. See RELEASE-POLICY.md for the shipped behavior, validation, and persistence checks.
+
+## Queued request — Any profile removable, default profile changeable (3 December 2026, design D1, awaiting approval)
+
+Krishna (3-Dec-2026): "I can remove any ID even the default first profile also, first profile not be locked and default profiles can be changed."
+Design: `docs/design/remindly-2.24.0.D1-design.html`. Status: **approved 3-Dec-2026 — all recommended options (1a–8a) accepted; build trigger "pls use skill GHPR and implement". Version: automatic from the PR title (feature → 2.26.0; 2.25.0 went to PR #39, merged first).**
+
+⚑ BEHAVIOUR CHANGES (announced in the design, section 7): (1) the first profile can be removed — its own files in the base folder move to `profiles\\_removed\\default-<date>`, shared files stay; (2) the Start menu / a plain start opens the **default** profile; (3) a profile can be removed from its own window (a hand-over process `--finish-remove` waits for the window to close, removes it, opens the default); (4) a rollback below 2.26.0 warns when the first profile was removed or is not the default; (5) Android: the active ID can be removed (sign out → backup + remove → switch to the chosen ID).
+
+Class-wide gate: `windows/tests/Remindly.Core.Tests/DefaultProfileGateTests.cs` — every use of `Profiles.DefaultId` in the app is listed with the reason it means the base folder; a new use fails until checked (negative control included). Device checklist: `docs/DEVICE-CHECKLIST.md` section D1.
+
+Review round 1 (PR #46, Codex P2): `ProfileHub.Launch("default")` left out `--profile`, so opening the first profile from the menu, Windows start-up or the reopen after an update opened whichever profile was the default. Fixed class-wide: `Profiles.StartArguments` always names the profile; the one deliberate plain start (the restart after an update) uses `Profiles.PlainStartArguments`, and a gate test allows exactly one caller of it. Negative control: putting the old rule back fails 4 tests.
+
+| SrNo. | Platform | Proposed change |
+|---|---|---|
+| 1 | Windows | First profile (`default`) becomes removable; its base-folder data moves to `profiles\_removed\` (30 days) |
+| 2 | Windows | New `defaultProfile` in `profiles.json`; "★ Make default" in Settings → Profiles; plain launch / Start menu / autostart fallback open the default |
+| 3 | Windows | Profile of this window removable (closes, default opens); last profile → fresh empty profile (decision 4) |
+| 4 | Android | Active Google ID removable after an automatic switch (decision 6) |
+
+Open decisions 1–8 are listed in the design (section 8).

@@ -182,6 +182,7 @@ internal static class TaskWorkspaceSmoke
             }
             await IconPickerAndNames(main, check);
             await DoneFlowAndPhone(main, check, list, item);
+            await ShareAndCopy(main, check, capture);
 
             // Simulate a list disappearing from synchronized settings; the page must recover without deleting tasks.
             main.Go(main.TasksTab);
@@ -319,6 +320,138 @@ internal static class TaskWorkspaceSmoke
         await Idle();
         check(Require<StackPanel>(main, "settings-phone").IsVisible, "Settings: Follows your phone section is shown");
         check(Require<TextBlock>(main, "settings-phone-source").Text.Contains("phone's defaults"), "Settings: says where the values come from");
+        main.Go(main.TasksTab);
+        await Idle();
+    }
+
+    /// <summary>
+    /// 2.25 (issue #38, design remindly-2.22.0.D1): Share ▾, the one-click copies, Ctrl+Shift+C and the Share window's
+    /// five scenarios on the approved example (A to H, four Done, four Active). No browser or mail app is started.
+    /// </summary>
+    private static async Task ShareAndCopy(MainWindow main, Action<bool, string> check, Action<Window, string> capture)
+    {
+        const string Full = "A - Done\nB - Active\nC - Done\nD - Done\nE - Active\nF - Active\nG - Done\nH - Active";
+        var state = AppState.Current;
+        long t = state.Now;
+        var list = new TaskList { Id = Ids.Next(), Name = "S1 My list", CreatedAt = t, UpdatedAt = t };
+        state.UpdateSettings(s => TaskLists.Mirror(s with
+        {
+            TaskLists = s.TaskLists.Append(list).ToList(), TaskShareStatus = true, TaskShareHeading = false, TaskShareNumbers = false,
+        }));
+        int n = 0;
+        var items = "ABCDEFGH".Select(c => state.NewItem(Tab.TASKS, c.ToString()) with
+        {
+            ListId = list.Id, Group = list.Name, CreatedAt = t + n++, Done = "ACDG".Contains(c), DoneAt = "ACDG".Contains(c) ? t : null,
+        }).ToList();
+        var secret = state.NewItem(Tab.TASKS, "S1 Secret") with { ListId = list.Id, Group = list.Name, Personal = true, CreatedAt = t + 50 };
+        state.UpsertMany(items.Append(secret));
+        string Stamp() => string.Join(",", items.Append(secret).Select(i => state.Item(i.Id) is { } x ? $"{x.UpdatedAt}:{x.Done}:{x.DeletedAt}" : "gone"));
+        string before = Stamp();
+        void Tick(CheckBox box, bool on) { box.IsChecked = on; box.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); }
+        void Choose(MenuItem entry) => entry.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        TaskShareWindow Window() => Application.Current.Windows.OfType<TaskShareWindow>().Single();
+
+        main.ChooseDesign(Designs.Fluent);
+        main.Go(main.TasksTab);
+        await Idle();
+        var view = (ItemsView)main.Page.Content;
+        view.ShowTaskLists();
+        await Idle();
+        check(!Require<Button>(view, "share-current-list").IsVisible, "Share: no Share button on the Lists page");
+        var card = ItemsView.ListMenu(list, list.Id).Items.OfType<MenuItem>().ToList();
+        check(card.Take(2).Select(m => (string)m.Header).SequenceEqual(new[] { "Share…", "Copy full list" }) && card.Take(2).All(m => m.IsEnabled),
+            "Share: a list card's menu starts with Share… and Copy full list");
+        check(ItemsView.ListMenu(null, 0).Items.Count == 2, "Share: Unsorted's menu holds the two share lines only");
+
+        view.OpenTaskList(list.Id);
+        await Idle();
+        check(Require<Button>(view, "share-current-list").IsVisible, "Share: Share ▾ is shown inside a list");
+        var menu = view.ShareMenu().Items.OfType<MenuItem>().ToDictionary(m => AutomationProperties.GetAutomationId(m));
+        check(menu.Count == 6 && menu.Values.All(m => m.IsEnabled), "Share: the menu has six lines, all enabled");
+        check(menu["share-copy-active"].InputGestureText == "4" && menu["share-copy-done"].InputGestureText == "4", "Share: the menu shows the Active and Done counts");
+
+        bool clipboard = TaskShareActions.Copy("Remindly clipboard probe");
+        check(true, "Share: this machine's clipboard can be written = " + clipboard);
+        check(view.HandleWorkspaceShortcut(Key.C, ModifierKeys.Control | ModifierKeys.Shift), "Share: workspace handles Ctrl+Shift+C");
+        check(TaskShareActions.LastText == Full, "Share: Ctrl+Shift+C copies the full list as 'A - Done' lines without the Personal task");
+        Choose(menu["share-copy-active"]);
+        check(TaskShareActions.LastText == "B - Active\nE - Active\nF - Active\nH - Active", "Share: Copy Active only");
+        Choose(menu["share-copy-done"]);
+        check(TaskShareActions.LastText == "A - Done\nC - Done\nD - Done\nG - Done", "Share: Copy Done only");
+        Choose(menu["share-copy-names"]);
+        check(TaskShareActions.LastText == "A\nB\nC\nD\nE\nF\nG\nH", "Share: Copy item names only");
+
+        Choose(menu["share-choose"]);
+        await Idle();
+        var window = Window();
+        var preview = Require<TextBox>(window, "task-share-preview");
+        var custom = Require<RadioButton>(window, "task-share-scope-custom");
+        check(custom.IsChecked == true && preview.Text == Full, "Share: Choose items… opens on Choose items with every item ticked");
+        foreach (var other in items.Where(i => !"AGH".Contains(i.Title))) Tick(Require<CheckBox>(window, $"task-share-pick-{other.Id}"), false);
+        check(preview.Text == "A - Done\nG - Done\nH - Active", "Share: a custom pick of A, G and H");
+        check((string)custom.Content == "Choose items · 3 of 8", "Share: the chip counts the ticked items");
+        await Idle();
+        capture(window, "share-window-choose-items");
+        var work = SystemParameters.WorkArea;
+        check(window.ActualHeight <= TaskShare.MaxWindowHeight(work.Height) + 1, "Share: the window is no taller than three quarters of the screen");
+        check(double.IsNaN(window.Top) || window.Top < work.Top - 1 || window.Top >= work.Bottom
+            || window.Top + window.ActualHeight <= work.Top + work.Height * 0.75 + 1.5, "Share: the window ends above the lower quarter of the screen");
+        Require<RadioButton>(window, "task-share-scope-active").IsChecked = true;
+        check(preview.Text == "B - Active\nE - Active\nF - Active\nH - Active", "Share: Active chip");
+        Require<RadioButton>(window, "task-share-scope-done").IsChecked = true;
+        check(preview.Text == "A - Done\nC - Done\nD - Done\nG - Done", "Share: Done chip");
+        Require<RadioButton>(window, "task-share-scope-all").IsChecked = true;
+        Tick(Require<CheckBox>(window, "task-share-status"), false);
+        check(preview.Text == "A\nB\nC\nD\nE\nF\nG\nH", "Share: Show status off gives the item names only");
+        Tick(Require<CheckBox>(window, "task-share-heading"), true);
+        Tick(Require<CheckBox>(window, "task-share-numbers"), true);
+        Tick(Require<CheckBox>(window, "task-share-status"), true);
+        check(preview.Text.StartsWith("S1 My list:-\n\n1. A - Done\n2. B - Active"), "Share: list name on top and numbered lines");
+        Tick(Require<CheckBox>(window, "task-share-heading"), false);
+        Tick(Require<CheckBox>(window, "task-share-numbers"), false);
+        custom.IsChecked = true;
+        Click(Require<Button>(window, "task-share-pick-none"));
+        check(!Require<Button>(window, "editor-save").IsEnabled && !Require<Button>(window, "task-share-whatsapp").IsEnabled
+            && !Require<Button>(window, "task-share-mail").IsEnabled, "Share: nothing ticked disables Copy, WhatsApp and E-mail");
+        check(Require<TextBlock>(window, "task-share-note").Text.StartsWith("Nothing to share"), "Share: nothing ticked says why");
+        Click(Require<Button>(window, "task-share-pick-all"));
+        check(preview.Text == Full && Require<TextBlock>(window, "task-share-note").Text == "8 lines · 4 done · 4 active · 1 Personal task left out",
+            "Share: the summary counts the lines and names the Personal task left out");
+        Click(Require<Button>(window, "task-share-whatsapp"));
+        await Idle();
+        check(!window.IsVisible && TaskShareActions.LastUrl == TaskShare.WhatsAppUrl(Full), "Share: WhatsApp gets the previewed text and the window closes");
+
+        Choose(menu["share-open"]);
+        await Idle();
+        window = Window();
+        check(Require<RadioButton>(window, "task-share-scope-all").IsChecked == true, "Share: Share… opens on Full list");
+        capture(window, "share-window-full-list");
+        Click(Require<Button>(window, "task-share-mail"));
+        await Idle();
+        check(!window.IsVisible && TaskShareActions.LastUrl == TaskShare.MailUrl("S1 My list", Full), "Share: E-mail gets the list name as subject and the text as body");
+
+        TaskShareWindow.OpenFor(view.ShareSource(), TaskShareScope.Done);
+        await Idle();
+        window = Window();
+        Click(Require<Button>(window, "editor-save"));
+        await Idle();
+        check(TaskShareActions.LastText == "A - Done\nC - Done\nD - Done\nG - Done", "Share: the window's Copy copies the previewed text");
+        check(clipboard ? !window.IsVisible : window.IsVisible, "Share: Copy closes the window, or keeps it open with a warning when the clipboard is busy");
+        if (window.IsVisible) window.Close();
+
+        var longText = string.Join("\n", Enumerable.Range(1, 400).Select(k => $"Task number {k} - Active"));
+        var urlBefore = TaskShareActions.LastUrl;
+        TaskShareActions.WhatsApp(longText);
+        check(TaskShareActions.LastUrl == urlBefore && TaskShareActions.LastText == longText, "Share: a list too long for a link is copied instead of opened");
+
+        check(Stamp() == before, "Share: sharing and copying changed no task");
+        main.Go(main.LearnTab);
+        await Idle();
+        check(main.Page.Content is ItemsView learn && Require<Button>(learn, "share-current-list").IsVisible, "Share: Learn has the Share ▾ button");
+        main.Go(main.SettingsTab);
+        await Idle();
+        check(Require<CheckBox>(main, "settings-task-share-status").IsChecked == true && Require<CheckBox>(main, "settings-task-share-heading").IsChecked == false
+            && Require<CheckBox>(main, "settings-task-share-numbers").IsChecked == false, "Share: Settings → Sharing a list has the three Task lists switches");
         main.Go(main.TasksTab);
         await Idle();
     }

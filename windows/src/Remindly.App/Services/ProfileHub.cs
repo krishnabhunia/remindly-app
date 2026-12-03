@@ -163,6 +163,9 @@ public static class ProfileHub
         return r;
     }
 
+    /// <summary>"★ Make default": the profile the Start-menu icon, an old shortcut and a plain Windows start-up open.</summary>
+    public static ProfileChange SetDefault(string id) => Change($"default profile = {id}", l => Profiles.SetDefault(l, id));
+
     public static ProfileChange Rename(string id, string name) => Change($"rename {id} to \"{Profiles.CleanName(name)}\"", l => Profiles.Rename(l, id, name));
 
     public static ProfileChange SetColour(string id, string colour) => Change($"colour of {id} = {colour}", l => Profiles.SetColour(l, id, colour));
@@ -191,7 +194,7 @@ public static class ProfileHub
         {
             bool entry = InstallInfo.StartsWithWindows();
             bool any = Profiles.AnyStartsWithWindows(ProfileStore.Load());
-            if (entry && !any) ProfileStore.Update(l => Profiles.SetStartWithWindows(l, Profiles.DefaultId, true));
+            if (entry && !any) ProfileStore.Update(l => Profiles.SetStartWithWindows(l, Profiles.DefaultOf(l).Id, true));
             else if (!entry && any)
                 ProfileStore.Update(l =>
                 {
@@ -206,61 +209,135 @@ public static class ProfileHub
     }
 
     /// <summary>
-    /// Removes another profile: closes its window, moves its folder to profiles\_removed\ (kept 30 days) without its saved
-    /// Google session, and takes it off the list. Returns why not, or null when it is gone.
+    /// Removes a profile — any profile, the first one and this window's own too. Another profile: its window is closed,
+    /// its folder moved to profiles\_removed\ (kept 30 days) without its saved Google session, and it leaves the list.
+    /// This window's own profile cannot move its folder while it runs, so a short hand-over process is started that waits
+    /// for this window to close, removes it the same way and opens the default profile; this window then closes.
+    /// When the removed profile was the default, <paramref name="newDefault"/> (or the first other profile) becomes it.
+    /// Returns why not, or null when it is gone (or, for this window, when the hand-over has started).
     /// </summary>
-    public static string? Remove(string id)
+    public static string? Remove(string id, string? newDefault = null)
     {
         try
         {
             var p = Profiles.Find(ProfileStore.Load(), id);
             if (p == null) return "That profile no longer exists.";
-            if (p.Id == Profiles.DefaultId) return "The first profile cannot be removed.";
-            if (p.Id == Id) return "This window is that profile. Open another profile and remove it from there.";
+            if (p.Id == Id) return HandOverRemoval(p, newDefault);
             if (!SingleInstance.RequestExit(p.Id, TimeSpan.FromSeconds(20)))
             {
                 Log.Error($"Profiles: remove {p.Id} stopped — its window did not close");
                 return $"{p.Name} is still open and did not close. Close it and try again.";
             }
-            string? moved = null;
-            Exception? last = null;
-            for (int attempt = 0; attempt < 6; attempt++)
-            {
-                try { moved = ProfileStore.MoveToRemoved(p.Id, DateTime.Now); last = null; break; }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { last = ex; Thread.Sleep(400); }
-            }
-            if (last != null)
-            {
-                Log.Error($"Profiles: remove {p.Id} stopped — its folder could not be moved", last);
-                return $"{p.Name}'s folder is in use and could not be moved, so nothing was removed. Try again in a moment.";
-            }
-            var r = Change($"remove {p.Id} (folder kept 30 days in {moved ?? "— it had no folder"})", l => Profiles.Remove(l, p.Id));
-            if (!r.Ok)
-            {
-                // The list still names the profile, so its folder must be where the profile looks for it: put it back.
-                // (Its saved sign-in has not been touched yet.)
-                if (moved != null)
-                {
-                    try { ProfileStore.MoveBack(moved, p.Id); Log.Error($"Profiles: remove {p.Id} was undone — the list could not be saved, the folder was put back"); }
-                    catch (Exception ex) { Log.Error($"Profiles: remove {p.Id} failed and its folder could not be put back; it is in {moved}", ex); return $"{p.Name} could not be removed, and its folder could not be put back. It is in {moved}."; }
-                }
-                return r.Error;
-            }
-            if (moved != null)
-            {
-                // "Signs it out", only now that the removal is final: the saved Google session does not stay with the removed folder.
-                try { ProfileStore.DeleteSavedSignIn(moved); }
-                catch (Exception ex) { Log.Error($"Profiles: the saved sign-in of removed profile {p.Id} could not be deleted", ex); }
-            }
-            ApplyRunEntry(r.List);
-            InstallInfo.DeleteProfileShortcut(p);
-            return null;
+            return RemoveClosed(p, newDefault);
         }
         catch (Exception ex)
         {
             Log.Error($"Profiles: remove {id} failed", ex);
             return "The profile could not be removed: " + ex.Message;
         }
+    }
+
+    /// <summary>Removing this window's own profile: start the hand-over, then close.</summary>
+    private static string? HandOverRemoval(Profile p, string? newDefault)
+    {
+        if (App.IsSmokeTest) return "This window's profile cannot be removed during the UI test.";
+        var args = Profiles.FinishRemoveArguments(p.Id, newDefault, BaseOverride);
+        try
+        {
+            AllowForeground();
+            using var helper = Process.Start(new ProcessStartInfo(InstallInfo.ExePath, args) { UseShellExecute = false, WorkingDirectory = InstallInfo.ExeDirectory });
+            if (helper == null) throw new InvalidOperationException("the process did not start");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Profiles: the hand-over that removes {p.Id} could not be started", ex);
+            return "The profile could not be removed: " + ex.Message;
+        }
+        Log.Info($"Profiles: remove {p.Id} handed over ({args}); this window closes");
+        App.Current.Dispatcher.BeginInvoke(() => App.Current.ExitApp($"profile {p.Id} is being removed"));
+        return null;
+    }
+
+    /// <summary>
+    /// The hand-over process (<c>--finish-remove</c>): waits for the profile's window to close, removes it, then opens
+    /// the default profile. Shows what went wrong when it cannot, and opens the profile again so nothing is left closed.
+    /// </summary>
+    public static int FinishRemove(string id, string? newDefault)
+    {
+        try
+        {
+            var p = Profiles.Find(ProfileStore.Load(), id);
+            if (p == null) { Log.Warn($"Profiles: hand-over — {id} is no longer on the list"); return OpenDefault(); }
+            if (!SingleInstance.WaitUntilNoneRunning(new[] { p.Id }, TimeSpan.FromSeconds(30)))
+            {
+                Log.Error($"Profiles: hand-over — {p.Id} did not close, nothing was removed");
+                Tell($"{p.Name} did not close, so it was not removed. Try again.");
+                return 1;
+            }
+            var error = RemoveClosed(p, newDefault);
+            if (error != null)
+            {
+                Tell(error);
+                Launch(p.Id, tray: false);
+                return 1;
+            }
+            return OpenDefault();
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Profiles: hand-over remove {id} failed", ex);
+            Tell("The profile could not be removed: " + ex.Message);
+            return 1;
+        }
+    }
+
+    private static int OpenDefault()
+    {
+        var target = Profiles.DefaultOf(List);
+        if (SingleInstance.IsRunning(target.Id)) { AllowForeground(); SingleInstance.SignalActivate(target.Id); return 0; }
+        return Launch(target.Id, tray: false) ? 0 : 1;
+    }
+
+    private static void Tell(string message) =>
+        System.Windows.MessageBox.Show(message, "Remove profile", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+
+    /// <summary>Removes a profile whose window is closed. Returns why not, or null when it is gone.</summary>
+    private static string? RemoveClosed(Profile p, string? newDefault)
+    {
+        string? moved = null;
+        Exception? last = null;
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            try { moved = ProfileStore.MoveToRemoved(p.Id, DateTime.Now); last = null; break; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { last = ex; Thread.Sleep(400); }
+        }
+        if (last != null)
+        {
+            Log.Error($"Profiles: remove {p.Id} stopped — its folder could not be moved", last);
+            return $"{p.Name}'s folder is in use and could not be moved, so nothing was removed. Try again in a moment.";
+        }
+        var r = Change($"remove {p.Id} (folder kept 30 days in {moved ?? "— it had no folder"})", l => Profiles.Remove(l, p.Id, newDefault, Clock.NowMs()));
+        if (!r.Ok)
+        {
+            // The list still names the profile, so its folder must be where the profile looks for it: put it back.
+            // (Its saved sign-in has not been touched yet.)
+            if (moved != null)
+            {
+                try { ProfileStore.MoveBack(moved, p.Id); Log.Error($"Profiles: remove {p.Id} was undone — the list could not be saved, the folder was put back"); }
+                catch (Exception ex) { Log.Error($"Profiles: remove {p.Id} failed and its folder could not be put back; it is in {moved}", ex); return $"{p.Name} could not be removed, and its folder could not be put back. It is in {moved}."; }
+            }
+            return r.Error;
+        }
+        if (moved != null)
+        {
+            // "Signs it out", only now that the removal is final: the saved Google session does not stay with the removed folder.
+            try { ProfileStore.DeleteSavedSignIn(moved); }
+            catch (Exception ex) { Log.Error($"Profiles: the saved sign-in of removed profile {p.Id} could not be deleted", ex); }
+        }
+        Log.Info($"Profiles: {p.Id} removed; default profile is now {Profiles.DefaultOf(r.List).Id}");
+        ApplyRunEntry(r.List);
+        InstallInfo.DeleteProfileShortcut(p);
+        return null;
     }
 
     // ---- one Google ID, one profile ----
