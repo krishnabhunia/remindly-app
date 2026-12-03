@@ -4,6 +4,30 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
+## 2.24.1 — phone and PC stay in step (02-Dec-2026)
+
+### Fixed
+- **A change on your phone reaches the PC within seconds**, whatever the two clocks say. The PC now listens
+  to the cloud live, like the phone does. Before, it asked every 15 seconds for "anything newer than the
+  newest change I have seen" and so skipped a phone change that carried an earlier time.
+- **A change on the PC is no longer undone when the phone app starts.** The phone stops uploading every
+  record at start-up, and when the cloud does end up with an older copy than the PC has, the PC sends its
+  copy again.
+- **An edit wins even when that device's clock is behind** the device that changed the record before it
+  (both apps).
+- **One record the cloud refuses no longer holds the others back.** Settings → Account & Sync says how
+  many were refused and why.
+
+### Changed
+- **Settings → Account & Sync** shows **Live updates: connected** or **not connected**. While they are
+  not connected, Remindly still checks the cloud every 15 seconds and re-reads everything every
+  10 minutes, and whenever you press **Sync now**.
+- Uploads go through Firestore's commit call (the earlier call was refused by Firestore's test server
+  whenever an existing record was updated).
+
+### Still not synced
+- Cities, chains and products stay on each device.
+
 ## 2.24.0 — Android account switcher; no change on Windows (02-Dec-2026)
 
 ### Good to know

@@ -120,13 +120,22 @@ public class TaskListSyncCycleTests
             ct.ThrowIfCancellationRequested();
             JsonNode result;
             var path = request.RequestUri!.AbsolutePath;
-            if (request.Method == HttpMethod.Patch)
+            if (request.Method == HttpMethod.Post && path.EndsWith(":commit"))
             {
-                var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
-                body["name"] = Root + "/settings/app";
+                // The engine writes through documents:commit (issue #23); the precondition rides in the body.
+                var write = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!["writes"]![0]!;
+                var body = write["update"]!.AsObject();
+                var name = body["name"]!.GetValue<string>();
                 body["updateTime"] = "2026-11-09T00:00:01Z";
-                Settings = FirestoreTransport.Decode(body)!;
-                result = body;
+                var saved = FirestoreTransport.Decode(body)!;
+                if (name.EndsWith("/settings/app")) Settings = saved;
+                else if (name.Contains("/items/")) Items[saved.Id] = saved;
+                else throw new InvalidOperationException("Unexpected write: " + name);
+                result = new JsonObject
+                {
+                    ["writeResults"] = new JsonArray(new JsonObject { ["updateTime"] = "2026-11-09T00:00:01Z" }),
+                    ["commitTime"] = "2026-11-09T00:00:01Z",
+                };
             }
             else if (path.EndsWith("/settings/app")) result = Encode("settings", Settings);
             else if (request.Method == HttpMethod.Post)

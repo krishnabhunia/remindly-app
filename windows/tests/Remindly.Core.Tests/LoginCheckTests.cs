@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using Remindly.Core;
 using Remindly.Core.Sync;
 using Xunit;
@@ -265,25 +266,28 @@ public class LoginCheckTests : IDisposable
         public bool SettingsExist, ItemExists, Fail;
         public readonly List<string> Urls = new();
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            lock (Urls) Urls.Add(request.Method.Method + " " + request.RequestUri);
-            if (Fail) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-            if (request.Method == HttpMethod.Patch)
-            {
-                Interlocked.Increment(ref Writes);
-                return Task.FromResult(Json200("{}"));
-            }
-            Interlocked.Increment(ref Reads);
             var path = request.RequestUri!.AbsolutePath;
+            if (!Fail && request.Method == HttpMethod.Post && path.EndsWith(":commit"))
+            {
+                // documents:commit carries the document's name in the body; the log keeps it visible as "WRITE <name>".
+                var name = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!["writes"]![0]!["update"]!["name"]!.GetValue<string>();
+                lock (Urls) Urls.Add("WRITE " + name);
+                Interlocked.Increment(ref Writes);
+                return Json200("{}");
+            }
+            lock (Urls) Urls.Add(request.Method.Method + " " + request.RequestUri);
+            if (Fail) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            Interlocked.Increment(ref Reads);
             if (path.EndsWith("/settings/app"))
-                return Task.FromResult(SettingsExist
+                return SettingsExist
                     ? Json200("""{"name":"projects/p/databases/(default)/documents/users/u/settings/app","updateTime":"2026-12-01T00:00:00Z","fields":{"json":{"stringValue":"{}"},"updatedAt":{"integerValue":"1"},"schemaVer":{"integerValue":"71"}}}""")
-                    : new HttpResponseMessage(HttpStatusCode.NotFound));
-            if (request.Method == HttpMethod.Post) return Task.FromResult(Json200("[]"));
+                    : new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (request.Method == HttpMethod.Post) return Json200("[]");
             if (ItemExists && path.EndsWith("/items"))
-                return Task.FromResult(Json200("""{"documents":[{"name":"projects/p/databases/(default)/documents/users/u/items/42","updateTime":"2026-12-01T00:00:00Z","fields":{"json":{"stringValue":"{\"id\":42}"},"updatedAt":{"integerValue":"9"},"schemaVer":{"integerValue":"71"}}}]}"""));
-            return Task.FromResult(Json200("{}"));
+                return Json200("""{"documents":[{"name":"projects/p/databases/(default)/documents/users/u/items/42","updateTime":"2026-12-01T00:00:00Z","fields":{"json":{"stringValue":"{\"id\":42}"},"updatedAt":{"integerValue":"9"},"schemaVer":{"integerValue":"71"}}}]}""");
+            return Json200("{}");
         }
 
         private static HttpResponseMessage Json200(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
@@ -364,7 +368,7 @@ public class LoginCheckTests : IDisposable
         sync.SetEnabled(true);
         await sync.SyncNowAsync();
         Assert.Equal(1, rig.Server.Writes);
-        Assert.Contains(rig.Server.Urls, u => u.StartsWith("PATCH") && u.Contains("/users/uid-second/items/1"));
+        Assert.Contains(rig.Server.Urls, u => u.StartsWith("WRITE") && u.Contains("/users/uid-second/items/1"));
         sync.SetEnabled(false);
     }
 

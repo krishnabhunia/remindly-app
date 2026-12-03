@@ -117,7 +117,10 @@ object ItemStore {
     fun get(id: Long): Item? = items.value.firstOrNull { it.id == id }
 
     fun upsert(item: Item) {
-        val stamped = item.copy(updatedAt = System.currentTimeMillis())
+        // Issue #23: the stamp always rises above the copy being replaced (which may have come
+        // from a device whose clock is ahead), so an edit made here is the newer copy on every device.
+        val previous = items.value.firstOrNull { it.id == item.id }?.updatedAt ?: 0L
+        val stamped = item.copy(updatedAt = nextMergeStamp(System.currentTimeMillis(), previous))
         val rest = items.value.filter { it.id != stamped.id }
         items.value = rest + stamped
         save()
@@ -138,7 +141,9 @@ object ItemStore {
         if (changed.isEmpty()) return
         val now = System.currentTimeMillis()
         val byId = changed.associateBy { it.id }
-        items.value = items.value.filter { it.id !in byId } + changed.map { it.copy(updatedAt = now) }
+        val previous = items.value.filter { it.id in byId }.associate { it.id to it.updatedAt }
+        items.value = items.value.filter { it.id !in byId } +
+            changed.map { it.copy(updatedAt = nextMergeStamp(now, previous[it.id] ?: 0L)) }
         save()
     }
 
@@ -173,7 +178,8 @@ object PlaceStore {
     fun active(): List<GeoPlace> = places.value.filter { it.deletedAt == null }
 
     fun upsert(place: GeoPlace) {
-        val stamped = place.copy(updatedAt = System.currentTimeMillis())
+        val previous = places.value.firstOrNull { it.id == place.id }?.updatedAt ?: 0L
+        val stamped = place.copy(updatedAt = nextMergeStamp(System.currentTimeMillis(), previous))
         val rest = places.value.filter { it.id != stamped.id }
         places.value = rest + stamped
         save()
@@ -227,10 +233,11 @@ object ShopStore {
 
     fun upsert(shop: Shop) {
         val now = System.currentTimeMillis()
+        val previous = shops.value.firstOrNull { it.id == shop.id }?.updatedAt ?: 0L
         var list = shops.value.filter { it.id != shop.id }
         // Single-default invariant: promoting one shop to default demotes the others.
-        if (shop.isDefault) list = list.map { if (it.isDefault && it.deletedAt == null) it.copy(isDefault = false, updatedAt = now) else it }
-        shops.value = list + shop.copy(updatedAt = now)
+        if (shop.isDefault) list = list.map { if (it.isDefault && it.deletedAt == null) it.copy(isDefault = false, updatedAt = nextMergeStamp(now, it.updatedAt)) else it }
+        shops.value = list + shop.copy(updatedAt = nextMergeStamp(now, previous))
         save()
     }
 
@@ -242,7 +249,7 @@ object ShopStore {
 
     fun setDefault(id: Long) {
         val now = System.currentTimeMillis()
-        shops.value = shops.value.map { it.copy(isDefault = (it.id == id && it.deletedAt == null), updatedAt = now) }
+        shops.value = shops.value.map { it.copy(isDefault = (it.id == id && it.deletedAt == null), updatedAt = nextMergeStamp(now, it.updatedAt)) }
         save()
     }
 

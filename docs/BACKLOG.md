@@ -148,6 +148,7 @@ Tests for round 10 (Android, 2 added, 711 in total).
 Found while checking, not changed (older than this PR): importing a backup file and restarting the phone also do not re-arm the next-occurrence alarm of a recurring call that is not done (`rescheduleAll` and `BootReceiver` cover items only).
 
 Not covered by this fix, same as before: an ordinary app start still re-sends every local record without reading first (issue #23, defect 3). This PR only makes the merge itself read first.
+Fixed in 2.24.1 (issue #23): an app start no longer uploads before the server has answered, and never over a newer cloud copy; Windows listens live and re-sends a newer copy a phone overwrote. Device checks: DEVICE-CHECKLIST section Z.
 
 DECIDED 2 December 2026 (Krishna: "proceed with your recommendation", questions 25 to 27)
 

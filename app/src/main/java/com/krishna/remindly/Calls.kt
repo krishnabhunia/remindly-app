@@ -51,7 +51,9 @@ object CallStore {
     // no longer active is dropped instead of landing in the other account's calls.json.
     fun upsert(r: CallReminder) {
         Accounts.guardedWrite("a call reminder") {
-            val stamped = r.copy(updatedAt = System.currentTimeMillis())
+            // Issue #23: always above the copy being replaced — see ItemStore.upsert.
+            val previous = calls.value.firstOrNull { it.id == r.id }?.updatedAt ?: 0L
+            val stamped = r.copy(updatedAt = nextMergeStamp(System.currentTimeMillis(), previous))
             calls.value = calls.value.filter { it.id != stamped.id } + stamped
             save()
         }
