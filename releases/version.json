@@ -1,9 +1,9 @@
 {
-  "versionCode": 227009999,
-  "versionName": "2.27.0",
-  "apk": "Remindly_2.27.0.apk",
-  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.27.0/Remindly_2.27.0.apk",
-  "sha256": "9becaf3c0e0997b3d4d7d78bf02c07d448fb398440e9a21325515bc0e9d41557",
-  "sizeBytes": 16700925,
-  "notes": "New\n\u2022 Update window. It lists only versions newer than the one you run, with the filters All, New Release and Beta Updates; each filter shows how many versions it holds and the newest release is already chosen. The Update to vx.y.z button at the top right and Settings \u2192 Updates \u2192 Update\u2026 open it.\n\u2022 Downgrade window. It lists only older versions, with All Older Version, Old Beta Version and Old Release Version. Only Settings \u2192 Updates \u2192 Downgrade\u2026 opens it.\nChanged\n\u2026"
+  "versionCode": 227019999,
+  "versionName": "2.27.1",
+  "apk": "Remindly_2.27.1.apk",
+  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.27.1/Remindly_2.27.1.apk",
+  "sha256": "f851b9f6d3164a6655970a8cb340e003ff7944c68b80fab8a753b94ec40e88f9",
+  "sizeBytes": 16705697,
+  "notes": "Fixed\n\u2022 A change on your phone reaches the PC within seconds, whatever the two clocks say. The PC now listens to the cloud live, like the phone does. Before, it asked every 15 seconds for \"anything newer than the newest change I have seen\" and so skipped a phone change that carried an earlier time.\n\u2022 A change on the PC is no longer undone when the phone app starts. The phone stops uploading every record at start-up, and when the cloud does end up with an older copy than the PC has, the PC sends its copy again.\n\u2026"
 }
