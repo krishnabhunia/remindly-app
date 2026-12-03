@@ -172,9 +172,18 @@ public static class InstallInfo
         catch (Exception ex) { Log.Warn("Could not delete the desktop shortcut of a removed profile: " + ex.Message); }
     }
 
-    public static void OpenUrl(string url)
+    public static void OpenUrl(string url) => TryOpenUrl(url);
+
+    /// <summary>Opens a link with its Windows default app. False (and a log line) when Windows refuses it.</summary>
+    public static bool TryOpenUrl(string url)
     {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { Log.Warn($"Could not open {url}: {ex.Message}"); }
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); return true; }
+        catch (Exception ex)
+        {
+            // The scheme is enough for the log; a shared list's text must not be written there.
+            int cut = url.IndexOf('?');
+            Log.Warn($"Could not open {(cut > 0 ? url[..cut] : url)}: {ex.Message}");
+            return false;
+        }
     }
 }

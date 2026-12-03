@@ -1,9 +1,9 @@
 {
-  "versionCode": 224009999,
-  "versionName": "2.24.0",
-  "apk": "Remindly_2.24.0.apk",
-  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.24.0/Remindly_2.24.0.apk",
-  "sha256": "397e0068d15b709cfce2fb7d73fd358e1244f27d71a684f17e9f9e2775488b1c",
-  "sizeBytes": 16699205,
-  "notes": "Good to know\n\u2022 This version adds the account switcher to the Android app (up to five Google IDs on one phone, one active at a time).\n\u2022 Nothing changed in Remindly for Windows. Profiles (one window per Google ID) arrived in 2.23.0."
+  "versionCode": 225009999,
+  "versionName": "2.25.0",
+  "apk": "Remindly_2.25.0.apk",
+  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.25.0/Remindly_2.25.0.apk",
+  "sha256": "97e996b263d7e00afa6805792e597f6882cfc753ec8565c29f419a5c5c052a32",
+  "sizeBytes": 16699201,
+  "notes": "New\n\u2022 Share \u25be inside every task list, on Unsorted, All tasks and Learn. The text is one task per line, for example Pay rent - Done and Call the bank - Active.\n\u2022 One-click copies in the Share \u25be menu: Copy full list, Copy Active only, Copy Done only and Copy item names only. Paste the result anywhere with Ctrl+V. Ctrl+Shift+C copies the full open list.\n\u2026"
 }

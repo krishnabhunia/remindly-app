@@ -141,11 +141,11 @@ public static class UpdateLogic
         (ParseVersion(version) ?? new Version(0, 0, 0)) >= new Version(2, 23, 0);   // a beta of 2.23.0 counts: it is built from that code
 
     /// <summary>
-    /// Builds from 2.25.0 on let any profile be removed and any profile be the default. An older build always opens the
+    /// Builds from 2.26.0 on let any profile be removed and any profile be the default. An older build always opens the
     /// profile "default" (the base folder) and makes it again when it was removed.
     /// </summary>
     public static bool SupportsAnyDefaultProfile(string version) =>
-        (ParseVersion(version) ?? new Version(0, 0, 0)) >= new Version(2, 25, 0);
+        (ParseVersion(version) ?? new Version(0, 0, 0)) >= new Version(2, 26, 0);
 
     /// <summary>
     /// What the version picker says before changing to an older build when the profile "default" was removed or another

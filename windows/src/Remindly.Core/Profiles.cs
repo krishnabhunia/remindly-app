@@ -42,7 +42,7 @@ public sealed class ReopenEntry
 
 /// <summary>
 /// Profile rules with no IO: the list, the cap, names, colours, the one-Google-ID rule, lock names and folders.
-/// The profile with id "default" lives in the folder Remindly always used, so nothing moves on upgrade. Since 2.25 it is
+/// The profile with id "default" lives in the folder Remindly always used, so nothing moves on upgrade. Since 2.26 it is
 /// an ordinary profile: it can be removed, and any profile can be the default one (<see cref="Profile.IsDefault"/>).
 /// </summary>
 public static class Profiles
@@ -68,7 +68,7 @@ public static class Profiles
     /// <summary>
     /// Makes any list safe to use: ids are valid and unique, at most five, the order is kept, never empty (an empty list
     /// becomes one profile in the base folder), and exactly one profile is the default — the first one marked, else the
-    /// profile "default" (a list written before 2.25 marks none), else the first.
+    /// profile "default" (a list written before 2.26 marks none), else the first.
     /// </summary>
     public static List<Profile> Normalize(IEnumerable<Profile?>? raw)
     {
@@ -561,7 +561,7 @@ public static class Profiles
     }
 
     /// <summary>
-    /// Arguments that start exactly this profile — always with --profile, the first profile too: since 2.25 a start
+    /// Arguments that start exactly this profile — always with --profile, the first profile too: since 2.26 a start
     /// without --profile opens whichever profile is the default (review finding, PR #46). Only the restart after an
     /// update is a plain start on purpose; it uses <see cref="PlainStartArguments"/>.
     /// </summary>

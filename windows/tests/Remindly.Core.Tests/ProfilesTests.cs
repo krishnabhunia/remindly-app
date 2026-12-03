@@ -620,7 +620,7 @@ public class ProfileRulesTests
     [Fact]
     public void StartArguments_AlwaysNameTheProfile_ThePlainStartNone()
     {
-        // Since 2.25 no --profile means "the default profile", so a launch of the first profile names it (review finding, PR #46).
+        // Since 2.26 no --profile means "the default profile", so a launch of the first profile names it (review finding, PR #46).
         Assert.Equal("--profile default", Profiles.StartArguments("default"));
         Assert.Equal("--profile default --tray", Profiles.StartArguments("default", tray: true));
         Assert.Equal("", Profiles.PlainStartArguments());
@@ -1010,9 +1010,10 @@ public class ProfileStoreTests : IDisposable
 
     [Theory]
     [InlineData("2.24.0", false)]
-    [InlineData("2.25.0-beta001", true)]
-    [InlineData("2.25.0", true)]
-    public void OnlyBuildsFrom225_KnowAnyDefaultProfile(string version, bool expected) =>
+    [InlineData("2.25.0", false)]
+    [InlineData("2.26.0-beta001", true)]
+    [InlineData("2.26.0", true)]
+    public void OnlyBuildsFrom226_KnowAnyDefaultProfile(string version, bool expected) =>
         Assert.Equal(expected, Remindly.Core.Updates.UpdateLogic.SupportsAnyDefaultProfile(version));
 
     [Fact]
@@ -1020,8 +1021,8 @@ public class ProfileStoreTests : IDisposable
     {
         string W(string v, bool exists, bool isDefault) => Remindly.Core.Updates.UpdateLogic.DefaultProfileWarning(v, exists, isDefault, "Work");
         Assert.Equal("", W("2.24.0", exists: true, isDefault: true));        // nothing changes for the user
-        Assert.Equal("", W("2.25.0", exists: false, isDefault: false));      // that build knows defaults
-        Assert.Contains("not Work", W("2.24.0", exists: true, isDefault: false));
+        Assert.Equal("", W("2.26.0", exists: false, isDefault: false));      // that build knows defaults
+        Assert.Contains("not Work", W("2.25.0", exists: true, isDefault: false));
         Assert.Contains("first profile was removed", W("2.23.0", exists: false, isDefault: false));
     }
 
