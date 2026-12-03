@@ -217,6 +217,10 @@ public sealed class TaskShareWindow : EditorWindow
         _copy = AddButtonsCancelLeft("Copy", "Copy the text, then paste it anywhere (Ctrl+Enter)", _mail, _whatsApp);
 
         Loaded += (_, _) => { ShowPicker(); Render(); KeepLowerQuarterClear(); };
+        // Without a visible owner (Remindly in the tray) Windows picks the position itself, and WPF only reports it
+        // after Loaded. Apply the rule when the window first lands; after the first draw a move is the user's own.
+        LocationChanged += (_, _) => { if (!_settled) KeepLowerQuarterClear(); };
+        ContentRendered += (_, _) => { _renderedOnce = true; KeepLowerQuarterClear(); _settled = true; };
         SizeChanged += (_, _) => KeepLowerQuarterClear();
     }
 
@@ -307,6 +311,9 @@ public sealed class TaskShareWindow : EditorWindow
         return true;
     }
 
+    // _settled: the first draw is done, so later moves are the user's. _renderedOnce: the window has been drawn.
+    private bool _settled, _renderedOnce;
+
     /// <summary>
     /// The 25% rule: the window ends above the lower quarter of the screen. Only applied on the main display,
     /// whose work area Windows reports here; on another display the window stays where Windows centred it.
@@ -316,7 +323,15 @@ public sealed class TaskShareWindow : EditorWindow
         try
         {
             var work = SystemParameters.WorkArea;
-            if (double.IsNaN(Top) || double.IsNaN(Left) || ActualHeight <= 0) return;
+            if (ActualHeight <= 0) return;
+            if (double.IsNaN(Top) || double.IsNaN(Left))
+            {
+                // Position not known yet: once drawn, place it ourselves (centred across, clear of the lower quarter).
+                if (!IsVisible || !_renderedOnce) return;
+                Left = work.Left + Math.Max(0, (work.Width - ActualWidth) / 2);
+                Top = TaskShare.ClearTop(work.Top + Math.Max(0, (work.Height - ActualHeight) / 2), ActualHeight, work.Top, work.Height);
+                return;
+            }
             if (Left < work.Left - 1 || Left >= work.Right || Top < work.Top - 1 || Top >= work.Bottom) return;
             double top = TaskShare.ClearTop(Top, ActualHeight, work.Top, work.Height);
             if (Math.Abs(top - Top) >= 1) Top = top;
