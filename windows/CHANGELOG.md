@@ -4,6 +4,21 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
+## 2.25.0 — Choose the browser for Google sign-in (03-Dec-2026)
+
+### New
+- **Open Google sign-in in…** The account window lists the browsers on this PC (the Windows default first) and
+  **Other program…** for any other browser. Nothing opens until you press **Open sign-in**.
+- **Copy sign-in link.** Copies Remindly's own sign-in link, which works in any browser on this PC while the
+  countdown runs. Copy it from Remindly, not from the browser's address bar.
+- **Remembered per profile.** Tick "Use this browser … from now on"; next time that profile opens sign-in in it
+  directly. Change it in Settings → Account & Sync → **Sign-in browser**.
+- **Open in another browser ▾** while waiting, and a countdown with **Get a new link** when the 5 minutes run out.
+
+### Changed
+- On a profile's first sign-in the browser no longer opens by itself.
+- A chosen browser that cannot be started is reported; the default browser is not opened in its place.
+
 ## 2.24.0 — Android account switcher; no change on Windows (02-Dec-2026)
 
 ### Good to know

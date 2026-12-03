@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remindly 2.24.0 · D1 · Windows: choose the browser for Google sign-in</title>
+<style>
+:root{
+  --ink:#14161B; --ink2:#444A57; --ink3:#5F6673; --line:#1A1A1A; --soft:#D9DCE3;
+  --page:#F4F5F8; --blue:#1A3E8C; --blue-t:#E6ECF8; --red:#C00000; --red-t:#FBEAEA;
+  --green:#0B7A55; --green-t:#E3F4EC; --amber:#8A5A00; --amber-t:#FFF4DC; --teal:#0F766E;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 Calibri,Carlito,"Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;color:var(--blue);text-wrap:balance}
+h2{font-size:21px;margin:44px 0 6px;color:var(--blue);border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:16px;margin:22px 0 8px}
+p{margin:6px 0 10px;max-width:96ch}
+.lede{color:var(--ink2);font-size:16px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.tag{font-size:13px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:#fff}
+.tag.red{background:var(--red-t);color:var(--red);font-weight:700}
+.tag.blue{background:var(--blue-t);color:var(--blue);font-weight:700}
+.key{color:var(--red);font-weight:700}
+code{font:13px/1.4 Consolas,"Cascadia Mono",monospace;background:#EDEFF3;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:#fff;margin:8px 0 14px}
+th,td{border:1px solid var(--line);padding:7px 9px;vertical-align:top;text-align:left;font-size:14px}
+th{background:var(--blue-t);color:var(--blue);font-weight:700}
+td.n,th.n{width:52px;text-align:center;white-space:nowrap}
+tr.alt td{background:#F1F2F5}
+td.rec{background:var(--green-t)}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.pill.g{background:var(--green-t);color:var(--green)} .pill.a{background:var(--amber-t);color:var(--amber)}
+.pill.r{background:var(--red-t);color:var(--red)} .pill.b{background:var(--blue-t);color:var(--blue)}
+.cap{font-size:13px;color:var(--ink3);margin:8px 0 0}
+.flag{border:1px solid var(--line);border-left:6px solid var(--red);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.flag > b:first-child{color:var(--red)}
+.note{border:1px solid var(--line);border-left:6px solid var(--blue);background:#fff;border-radius:8px;padding:10px 14px;margin:10px 0}
+.note > b:first-child{color:var(--blue)}
+.flag ol,.note ol{margin:6px 0 2px;padding-left:22px} .flag li,.note li{margin:3px 0}
+
+/* desktop mock-ups */
+.desk{background:linear-gradient(160deg,#CBD3E6,#DCE2EE);border:1px solid var(--line);border-radius:12px;padding:18px}
+.wins{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:18px;align-items:start}
+.win{background:#FBFBFC;border:1px solid var(--line);border-radius:9px;overflow:hidden;box-shadow:0 10px 24px rgba(20,22,27,.22)}
+.stripe{height:5px;background:#0F766E}
+.titlebar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#EEF0F3;border-bottom:1px solid var(--soft);font-size:13px}
+.titlebar .ico{width:16px;height:16px;border-radius:4px;background:var(--blue);flex:none}
+.titlebar .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titlebar .ctl{letter-spacing:10px;color:var(--ink3)}
+.pane{padding:16px 18px 18px}
+.steps{font-size:12px;letter-spacing:.06em;color:var(--ink3)}
+.pane h4{font-size:20px;margin:4px 0 6px}
+.sub{color:var(--ink2);font-size:14px;margin:0 0 10px}
+.grp{border:1px solid var(--soft);border-radius:8px;background:#fff;margin:10px 0}
+.grp .lbl{font-size:12px;letter-spacing:.06em;color:var(--ink3);padding:8px 12px 2px}
+.opt{display:flex;align-items:center;gap:10px;padding:7px 12px;border-top:1px solid #EEF0F3;font-size:14px}
+.opt:first-of-type{border-top:0}
+.radio{width:16px;height:16px;border:2px solid var(--ink3);border-radius:50%;flex:none;position:relative}
+.radio.on{border-color:var(--blue)} .radio.on::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--blue)}
+.bico{width:18px;height:18px;border-radius:5px;flex:none;border:1px solid var(--line)}
+.opt .hint{margin-left:auto;font-size:12px;color:var(--ink3)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 2px}
+.box{width:16px;height:16px;border:2px solid var(--blue);border-radius:4px;background:var(--blue);color:#fff;font-size:12px;line-height:12px;text-align:center;flex:none}
+.box.off{background:#fff;border-color:var(--ink3)}
+.row{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}
+.btn{font:inherit;font-size:14px;padding:7px 14px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--ink);white-space:nowrap}
+.btn.p{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:700}
+.btn.q{border-style:dashed}
+.wait{display:flex;align-items:center;gap:10px;border:1px solid var(--soft);border-radius:8px;background:var(--blue-t);padding:10px 12px;margin:10px 0;font-size:14px}
+.spin{width:18px;height:18px;border-radius:50%;border:3px solid #B8C6E6;border-top-color:var(--blue);flex:none}
+.timer{margin-left:auto;font:700 14px Consolas,monospace;color:var(--blue)}
+.msg{border-radius:8px;padding:8px 12px;font-size:14px;margin:10px 0;border:1px solid var(--line)}
+.msg.ok{background:var(--green-t);color:var(--green)} .msg.warn{background:var(--amber-t);color:var(--amber)} .msg.err{background:var(--red-t);color:var(--red)}
+.small{font-size:13px;color:var(--ink3);margin:8px 2px 0}
+.setrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--soft);border-radius:8px;background:#fff;font-size:14px}
+.setrow .v{margin-left:auto;color:var(--ink2)}
+.lab{font-weight:700;color:var(--blue);margin:0 0 8px;font-size:14px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:10px 0}
+.fb{flex:1 1 170px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:9px 11px;font-size:14px}
+.fb b{display:block;color:var(--blue)}
+.fb.bad{background:var(--red-t)} .fb.bad b{color:var(--red)}
+.fb.good{background:var(--green-t)} .fb.good b{color:var(--green)}
+.arr{align-self:center;color:var(--ink3);font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Windows: choose the browser for Google sign-in, or copy the sign-in link</h1>
+<p class="lede">Today the sign-in window opens Google in the default browser by itself. This design lets you pick the browser, copy a link that works in any browser on this PC, and remember the choice for each profile.</p>
+<div class="meta">
+  <span class="tag blue">remindly-2.24.0.D1-design</span>
+  <span class="tag">02-Dec-2026</span>
+  <span class="tag">Windows only</span>
+  <span class="tag red">Design only — nothing built, nothing queued</span>
+</div>
+
+<h2>1. Why the link you copy today stops working</h2>
+<p>Found by reading <code>FirebaseAuth.SignInAsync</code> in the released code.</p>
+<div class="flow">
+  <div class="fb"><b>1. Remindly makes the link</b>The starting link holds a one-time check value and points back to Remindly on this PC (<code>127.0.0.1</code>).</div>
+  <div class="arr">→</div>
+  <div class="fb"><b>2. Default browser opens it</b>Remindly hands the link to Windows; you never see it.</div>
+  <div class="arr">→</div>
+  <div class="fb bad"><b>3. Google changes the address</b>The address bar now shows Google's own page address, tied to that browser's session. This is what you copy, and another browser rejects it.</div>
+  <div class="arr">→</div>
+  <div class="fb good"><b>What the design gives you</b>The link from step 1. It is not tied to a browser and works in any browser on this PC while Remindly waits (5 minutes).</div>
+</div>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Fact in the code today</th><th>Effect for you</th></tr>
+<tr><td class="n">1</td><td>The link is opened with the Windows default handler, at once, when the window appears</td><td>No chance to choose a browser</td></tr>
+<tr><td class="n">2</td><td>The starting link is never shown or copied anywhere</td><td>The only link you can copy is Google's session-bound one</td></tr>
+<tr><td class="n">3</td><td>Remindly waits 5 minutes for the answer on this PC</td><td>The starting link stays usable for those 5 minutes, in any browser on this PC</td></tr>
+</table></div>
+
+<h2>2. The screens</h2>
+<p>All inside the existing account window (step 1 of 3). The window title and the teal stripe show the profile, as today.</p>
+
+<div class="desk"><div class="wins">
+
+  <div>
+    <p class="lab">A · First sign-in on a profile: you choose before anything opens</p>
+    <div class="win">
+      <div class="stripe"></div>
+      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
+      <div class="pane">
+        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
+        <h4>Your reminders, everywhere</h4>
+        <p class="sub">Sign in with the same Google account used by Remindly on your phone. Remindly never asks for your Google password.</p>
+        <div class="grp">
+          <div class="lbl">OPEN GOOGLE SIGN-IN IN</div>
+          <div class="opt"><span class="radio"></span><span class="bico" style="background:#2B7CD3"></span>Microsoft Edge<span class="hint">Windows default</span></div>
+          <div class="opt"><span class="radio"></span><span class="bico" style="background:#E8B21A"></span>Google Chrome</div>
+          <div class="opt"><span class="radio on"></span><span class="bico" style="background:#F2642B"></span><b>Brave</b></div>
+          <div class="opt"><span class="radio"></span><span class="bico" style="background:#E0662B"></span>Mozilla Firefox</div>
+          <div class="opt"><span class="radio"></span><span class="bico" style="background:#fff"></span>Other program…<span class="hint">pick an .exe</span></div>
+        </div>
+        <div class="chk"><span class="box">✓</span>Use this browser for the “Work” profile from now on</div>
+        <div class="row">
+          <span class="btn p">Open sign-in</span>
+          <span class="btn">Copy sign-in link</span>
+          <span class="btn">Not now</span>
+        </div>
+        <p class="small">The list is the browsers Windows has registered on this PC.</p>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">B · Waiting: the link can be copied or opened elsewhere at any time</p>
+    <div class="win">
+      <div class="stripe"></div>
+      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
+      <div class="pane">
+        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
+        <h4>Choose your Google account</h4>
+        <div class="wait"><span class="spin"></span><span>Opened in <b>Brave</b>. Waiting for Google…</span><span class="timer">4:32</span></div>
+        <div class="msg ok">Sign-in link copied. Paste it into the address bar of any browser on this PC.</div>
+        <div class="row">
+          <span class="btn p">Copy sign-in link</span>
+          <span class="btn">Open in another browser ▾</span>
+          <span class="btn">Cancel</span>
+        </div>
+        <p class="small"><b>Copy the link from here</b>, not from the browser's address bar. The address shown in a browser belongs to that browser only.</p>
+        <p class="small">The link works on this PC only and for the time shown. It carries no password.</p>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">C · Next time on this profile: straight to the remembered browser</p>
+    <div class="win">
+      <div class="stripe"></div>
+      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
+      <div class="pane">
+        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
+        <h4>Choose your Google account</h4>
+        <div class="wait"><span class="spin"></span><span>Opened in <b>Brave</b> (your choice for “Work”). Waiting for Google…</span><span class="timer">4:58</span></div>
+        <div class="row">
+          <span class="btn">Copy sign-in link</span>
+          <span class="btn">Open in another browser ▾</span>
+          <span class="btn">Cancel</span>
+        </div>
+        <p class="small">“Open in another browser” also offers <b>Change the browser for this profile</b>.</p>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">D · The link ran out</p>
+    <div class="win">
+      <div class="stripe"></div>
+      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
+      <div class="pane">
+        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
+        <h4>The sign-in link has expired</h4>
+        <div class="msg warn">Google did not answer within 5 minutes. Nothing was changed. A link copied earlier no longer works.</div>
+        <div class="row">
+          <span class="btn p">Get a new link</span>
+          <span class="btn">Not now</span>
+        </div>
+        <p class="small">“Get a new link” returns to screen A with your browser already selected.</p>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">E · The chosen browser cannot be started</p>
+    <div class="win">
+      <div class="stripe"></div>
+      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Account &amp; Sync</span><span class="ctl">–▢✕</span></div>
+      <div class="pane">
+        <div class="steps">GOOGLE ACCOUNT / ACCOUNT CHECK / READY &nbsp; Step 1 of 3</div>
+        <h4>Choose your Google account</h4>
+        <div class="msg err">Brave could not be opened (it may have been removed). Nothing was opened instead.</div>
+        <div class="wait"><span class="spin"></span><span>The link is ready. Waiting for Google…</span><span class="timer">4:51</span></div>
+        <div class="row">
+          <span class="btn p">Copy sign-in link</span>
+          <span class="btn">Open in another browser ▾</span>
+          <span class="btn">Cancel</span>
+        </div>
+        <p class="small">Remindly does not fall back to the default browser on its own: you chose not to use it.</p>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">F · Settings → Account &amp; Sync: one row per profile</p>
+    <div class="win">
+      <div class="stripe"></div>
+      <div class="titlebar"><span class="ico"></span><span class="t">Remindly — Work · Settings</span><span class="ctl">–▢✕</span></div>
+      <div class="pane">
+        <div class="steps">ACCOUNT &amp; SYNC</div>
+        <div class="setrow" style="margin-top:8px">Signed in as<span class="v">work.id@gmail.com</span></div>
+        <div class="setrow" style="margin-top:8px"><span><b>Sign-in browser</b><br><span style="font-size:13px;color:var(--ink3)">Used when this profile signs in to Google</span></span><span class="v">Brave</span><span class="btn">Change</span></div>
+        <p class="small">“Change” opens the same list as screen A, plus <b>Ask every time</b>. This is the only place in Settings where it appears.</p>
+      </div>
+    </div>
+  </div>
+
+</div></div>
+<p class="cap">Browser names and colours are placeholders; the real list comes from this PC.</p>
+
+<h2>3. Rules</h2>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Rule</th><th>Detail</th></tr>
+<tr><td class="n">1</td><td>Nothing opens until you press <b>Open sign-in</b> the first time</td><td>Once a browser is remembered for the profile, the window opens it directly (screen C)</td></tr>
+<tr><td class="n">2</td><td><b>Copy sign-in link</b> copies Remindly's own starting link</td><td>The same link the browser would have been given. Available before and during the wait</td></tr>
+<tr><td class="n">3</td><td>One attempt, one link, any number of browsers</td><td>You may paste it in two browsers; the first one that finishes signs the profile in, the other is ignored</td></tr>
+<tr><td class="n">4</td><td>The link works on this PC only</td><td>Google sends the answer back to Remindly on <code>127.0.0.1</code>. It cannot be used on a phone or another PC</td></tr>
+<tr><td class="n">5</td><td>The countdown is the real wait</td><td>5 minutes, as today. At 0:00 the link is dead and screen D offers a new one</td></tr>
+<tr><td class="n">6</td><td>The choice is remembered per profile</td><td>“Work” can use Brave while “Default” uses Edge. Stored in that profile's settings on this PC, not synced</td></tr>
+<tr><td class="n">7</td><td>A browser that cannot be started is never replaced silently</td><td>Screen E: the link stays ready, you copy it or pick another browser</td></tr>
+<tr><td class="n">8</td><td>The one-Google-ID-per-profile rule is unchanged</td><td>Whichever browser is used, the account check and the “already in use” panel run exactly as in 2.23.0</td></tr>
+<tr><td class="n">9</td><td>Android and macOS are not touched</td><td>Android signs in through Google's own account picker on the phone, with no browser link</td></tr>
+</table></div>
+
+<div class="flag"><b>⚑ Behaviour changes if this is built</b>
+<ol>
+<li>The account window no longer opens the default browser by itself on a profile's first sign-in; it waits for you to press <b>Open sign-in</b> (question 37).</li>
+<li>After a browser is remembered, the profile's sign-in opens in that browser, not in the Windows default.</li>
+<li>A new row “Sign-in browser” appears in Settings → Account &amp; Sync.</li>
+</ol></div>
+
+<h2>4. Three companions</h2>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Companion</th><th>What it covers</th></tr>
+<tr><td class="n">1</td><td>Exception handling</td><td>Browser will not start (screen E) · clipboard is busy (“Could not copy, try again”, link also shown as selectable text) · the browser list cannot be read (only “Windows default” and “Other program…” are offered) · the waiting port cannot be opened (today's error, unchanged) · window closed during the wait (attempt cancelled, as today)</td></tr>
+<tr class="alt"><td class="n">2</td><td>Logging (<code>Log.Error</code>)</td><td>Every failure above, with the browser's name and path. The link itself is never written to the log</td></tr>
+<tr><td class="n">3</td><td>Tests + device checklist</td><td>Core tests for the rules that need no screen: which browsers are listed, how the start command is built, the remembered choice per profile, the countdown, “first answer wins”. Real browsers and real Google sign-in go on the device checklist</td></tr>
+</table></div>
+
+<h2>5. Cannot be checked off the PC</h2>
+<div class="note"><b>Unverified on device</b>
+<ol>
+<li>That Google accepts the starting link when it is pasted into a second browser. This is how this kind of sign-in is meant to work, but only a real sign-in on your PC proves it. <b>If it fails:</b> the fallback is “Open in another browser”, which hands the link to that browser directly.</li>
+<li>That Windows lists your custom browser as a registered browser. <b>If it is missing:</b> “Other program…” lets you point at its .exe.</li>
+<li>That every browser accepts a link as its start argument. Mainstream browsers do. <b>If one does not:</b> Copy sign-in link.</li>
+</ol></div>
+
+<h2>6. Open questions</h2>
+<p>Answer by number, or “defaults”. Questions 28 to 36 are closed with the defaults as built.</p>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Question</th><th>Option a (recommended)</th><th>Option b</th><th>Option c</th></tr>
+<tr><td class="n">37</td><td>First sign-in on a profile</td><td class="rec">Show the choice and wait for <b>Open sign-in</b> (screen A)</td><td>Open the default browser at once as today, and offer Copy link and “another browser” while waiting</td><td>—</td></tr>
+<tr class="alt"><td class="n">38</td><td>Remember the browser</td><td class="rec">Per profile</td><td>One choice for the whole PC</td><td>Never remember, ask every time</td></tr>
+<tr><td class="n">39</td><td>What is offered</td><td class="rec">Browser list + “Other program…” + Copy sign-in link</td><td>Copy sign-in link only</td><td>Browser list only</td></tr>
+<tr class="alt"><td class="n">40</td><td>“Open in a private window” tick box</td><td class="rec">Leave out for now (Google's account picker already lets you choose the ID)</td><td>Add it for the browsers whose private-window switch is known</td><td>—</td></tr>
+<tr><td class="n">41</td><td>How long the link lives</td><td class="rec">5 minutes, as today, with <b>Get a new link</b></td><td>10 minutes</td><td>—</td></tr>
+<tr class="alt"><td class="n">42</td><td>Where to change it later</td><td class="rec">Settings → Account &amp; Sync row (screen F) and inside the sign-in window</td><td>Inside the sign-in window only</td><td>—</td></tr>
+</table></div>
+
+<h2>7. As built (3-Dec-2026, issue #40)</h2>
+<p>Approved with questions 37–42 answered “a”. Built as drawn; the differences are listed here.</p>
+<div class="scroll"><table>
+<tr><th class="n">SrNo.</th><th>Item</th><th>As built</th></tr>
+<tr><td class="n">1</td><td>“Other program…”</td><td>A button under the list, not a radio row. A picked program joins the list and is selected.</td></tr>
+<tr class="alt"><td class="n">2</td><td>Already signed in</td><td>The list is hidden behind “Sign in with another Google ID…”, so the account check stays the next step.</td></tr>
+<tr><td class="n">3</td><td>Copy sign-in link on screen A</td><td>Starts the wait without opening a browser and does not change the remembered choice.</td></tr>
+<tr class="alt"><td class="n">4</td><td>Change the browser for this profile…</td><td>Ends the waiting attempt and returns to the list with the tick box on; the next “Open sign-in” saves the new choice.</td></tr>
+<tr><td class="n">5</td><td>Clipboard busy</td><td>Tried three times; then the link is shown in a read-only box to select and copy.</td></tr>
+<tr class="alt"><td class="n">6</td><td>Settings row (screen F)</td><td>“Change” opens a menu: Ask every time, the browsers on this PC, Other program…</td></tr>
+<tr><td class="n">7</td><td>Not changed</td><td>The waiting time (5 minutes), the login check, one Google ID per profile, Android, macOS.</td></tr>
+</table></div>
+
+</div>
+</body>
+</html>

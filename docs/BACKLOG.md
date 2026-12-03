@@ -263,6 +263,29 @@ KNOWN LIMITS (not fixed here)
 4. `Remindly.exe --exit` closes the profiles on the list and those whose folders exist. A profile started with another `--data-dir` (tests only) is found by Setup through its process and ended by force.
 5. Not verified on a real PC: two real Google sign-ins, the tray icons and their colour dots, the taskbar, an update with two profiles open, a restart of Windows, the desktop shortcut, how the top bar looks with the chip in each design. CI ran the code paths; nobody has looked at the screens. DEVICE-CHECKLIST section PF.
 
+## Approved request — Windows: choose the browser for Google sign-in (3 December 2026, unreleased PR, issue #40)
+
+Krishna (2-Dec-2026): "if google sign in page I need to manually open in a different browser, I am unable to do so because the links gets expire when I copy the link from default browser to my custom browser, so a copy link must also be given or option must be given which browser shall I open at least, pls redesign this thing." Design `docs/design/remindly-2.24.0.D1-design.html`; 3-Dec-2026: "all approved … pls build" (questions 37–42 answered with the recommended options).
+
+WHY THE COPIED LINK FAILED (read in 2.24.0, `FirebaseAuth.SignInAsync`): Remindly made the starting link and handed it straight to the Windows default browser (`Process.Start` with `UseShellExecute`). The user never saw that link; the address a browser shows after Google opens is Google's own page address, tied to that browser's session, so another browser rejects it. Remindly's starting link is not tied to a browser and works for the whole 5-minute wait.
+
+| SrNo. | What was built | Files |
+|---|---|---|
+| 1 | The sign-in hands its starting link to the caller (`linkReady`) instead of opening a browser itself; a request that is not Google's answer (an icon, a prefetch) is refused and the wait goes on, so the link may be open in several browsers and the first answer wins; the end of the wait is reported as "expired" | `Remindly.Core/Sync/FirebaseAuth.cs` |
+| 2 | Rules without registry or screen: program from a registry command, the list (default first, one row per program), preselection (remembered, else default), start command (the link as one argument; nothing but Google's https sign-in address accepted), countdown, labels | `Remindly.Core/Sync/SignInBrowsers.cs` (new) |
+| 3 | Per-profile choice `SignInBrowserPath` / `SignInBrowserName` in the profile's own settings; never in the cloud document (only lists are patched there) | `Remindly.Core/Models.cs` |
+| 4 | Registry reading (HKCU, HKLM, 32-bit HKLM; default from the https UserChoice), starting a browser, "Other program…", clipboard with three tries | `Remindly.App/Services/BrowserCatalog.cs` (new) |
+| 5 | Screens A–E in the account window: list + tick box + Open sign-in / Copy sign-in link / Not now; waiting with countdown, Copy, Open in another browser ▾ (+ Change the browser for this profile…), Cancel; expired → Get a new link; browser cannot start → message, link kept. Signed in already: "Sign in with another Google ID…" | `Remindly.App/Views/CloudSetupWindow.cs` |
+| 6 | Screen F: Settings → Account & Sync → Sign-in browser → Change (Ask every time, browsers, Other program…) | `Remindly.App/Views/SettingsView.cs` |
+
+⚑ BEHAVIOUR CHANGES (approved with the design): the account window no longer opens the default browser by itself on a profile's first sign-in; a remembered browser is used instead of the Windows default; a new Settings row.
+
+TESTS: `SignInBrowserTests` (35 cases incl. theories) — command parsing, list order and de-duplication, preselection incl. a remembered program Windows does not list, the start command and five refused inputs (another site, http, a quote with an extra switch, a space with a flag, file:), countdown, labels, the setting's round trip and that it never rides the cloud document; with a real loopback listener: the link reaches the caller and nothing else opens it, a non-answer request is refused while the wait continues, the link expires and its address stops answering. 351 Core tests pass.
+
+NEGATIVE CONTROLS: any request ends the wait → the icon test fails; no expiry handling → the expiry test fails; any text allowed to the command line → 5 cases fail.
+
+KNOWN LIMITS: the link works on this PC only (Google answers to 127.0.0.1). Not verified on a PC: that Google accepts the starting link pasted into a second browser (fallback: "Open in another browser" hands it over directly); that every custom browser appears in the Windows list (fallback: Other program…). One unrelated Core test failed once in nine local runs and passed in the other eight; not touched.
+
 ## Approved request — Android account switcher: up to five Google IDs on one phone (2 December 2026, unreleased PR, issue #36)
 
 Krishna (30-Nov-2026): "For Android I understand that multiple app can't be open, we need to change the login… tell me if anything can also be done for Android app?" Design D4 answered with two parts: Samsung Secure Folder today (no code) and an in-app account switcher. Approved decisions: 6a (Secure Folder now + the switcher), 17a (the phone remembers 5 IDs), 18a (confirm a switch until "Do not ask again" is ticked), 19a ("Missed while away" on switching back), 20a (its own PR), 21a (the flagged behaviour changes). Build trigger 2-Dec-2026: "all designs approve, can you implement everything". This PR is built on top of the Windows profiles PR (#35) and must be merged after it; version automatic from the PR title (feature).

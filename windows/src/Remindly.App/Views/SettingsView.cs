@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using Microsoft.Win32;
 using Remindly.App.Services;
 using Remindly.Core;
+using Remindly.Core.Sync;
 using Remindly.Core.Updates;
 
 namespace Remindly.App.Views;
@@ -92,6 +93,7 @@ public sealed class SettingsView : ScrollViewer, IPage
                     if (Ui.Confirm("Sign out of Google on this PC? Your local Remindly data and backups will be kept."))
                         cloud.SignOut();
                 })));
+            sync.Children.Add(SignInBrowserRow(s));
             sync.Children.Add(Ui.Setting("Automatic two-way sync on this PC", s.CloudSyncEnabled, enabled =>
             {
                 try
@@ -231,6 +233,49 @@ public sealed class SettingsView : ScrollViewer, IPage
     private void OnCloudChanged() => Dispatcher.BeginInvoke(Refresh);
 
     private void OnProfilesChanged() => Dispatcher.BeginInvoke(Refresh);
+
+    /// <summary>
+    /// Design remindly-2.24.0.D1, screen F: the browser this profile opens Google sign-in in. "Change" offers the same
+    /// list as the sign-in window, plus "Ask every time". This is the only place in Settings where it appears.
+    /// </summary>
+    private UIElement SignInBrowserRow(AppSettings s)
+    {
+        var label = SignInBrowsers.ChoiceLabel(s.SignInBrowserPath, s.SignInBrowserName);
+        var change = Ui.Btn("Change", () => { });
+        System.Windows.Automation.AutomationProperties.SetName(change, "Change the sign-in browser");
+        change.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = change, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            var ask = new MenuItem { Header = "Ask every time", IsCheckable = true, IsChecked = string.IsNullOrWhiteSpace(s.SignInBrowserPath) };
+            ask.Click += (_, _) => { BrowserCatalog.Remember(null); Refresh(); };
+            menu.Items.Add(ask);
+            menu.Items.Add(new Separator());
+            foreach (var b in BrowserCatalog.Registered())
+            {
+                var browser = b;
+                var item = new MenuItem
+                {
+                    Header = b.IsWindowsDefault ? b.Name + "  (Windows default)" : b.Name,
+                    IsCheckable = true,
+                    IsChecked = SignInBrowsers.SamePath(b.ExePath, s.SignInBrowserPath),
+                };
+                item.Click += (_, _) => { BrowserCatalog.Remember(browser); Refresh(); };
+                menu.Items.Add(item);
+            }
+            var other = new MenuItem { Header = "Other program…" };
+            other.Click += (_, _) =>
+            {
+                var picked = BrowserCatalog.PickProgram(Window.GetWindow(this));
+                if (picked != null) { BrowserCatalog.Remember(picked); Refresh(); }
+            };
+            menu.Items.Add(other);
+            menu.IsOpen = true;
+        };
+        return Ui.Columns("*,Auto",
+            Ui.Stack(Ui.Text("Sign-in browser: " + label, 14, FontWeights.SemiBold),
+                     Ui.Sub("Used when this profile signs in to Google. Kept on this PC only.")),
+            change);
+    }
 
     public void OpenCloudWizard() => OpenCloudWizard(false);
 

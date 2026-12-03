@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Remindly.App.Services;
 using Remindly.Core;
@@ -31,6 +32,28 @@ public sealed class CloudSetupWindow : Window
     private Profile? _clash;
     private string? _clashEmail;
 
+    // ── Sign-in browser (approved design remindly-2.24.0.D1) ──
+    /// <summary>Rows of the "Open Google sign-in in" list, loaded once per window.</summary>
+    private List<SignInBrowser>? _browsers;
+    private int _selected = -1;
+    private bool _rememberChoice = true;
+    /// <summary>The starting link of the attempt under way; it works in any browser on this PC until it expires.</summary>
+    private SignInLink? _link;
+    /// <summary>The browser the link was opened in during this attempt (null = not opened, e.g. only copied).</summary>
+    private string? _openedIn;
+    private bool _openedRemembered;
+    private string? _browserError;
+    private bool _copied;
+    private bool _copyFailed;
+    /// <summary>Screen D: the last attempt ended because Google did not answer in time.</summary>
+    private bool _expired;
+    /// <summary>"Change the browser for this profile…" cancelled the attempt on purpose: back to the list, no error.</summary>
+    private bool _backToChoice;
+    /// <summary>Already signed in, and "Sign in with another Google ID…" was pressed: show the browser list again.</summary>
+    private bool _chooseAgain;
+    private DispatcherTimer? _tick;
+    private TextBlock? _timerText;
+
     public CloudSetupWindow(CloudAccount cloud, bool checkNow = false)
     {
         _cloud = cloud;
@@ -44,18 +67,23 @@ public sealed class CloudSetupWindow : Window
         Theme.Dress(this);
         SetResourceReference(BackgroundProperty, "SurfaceBrush");
         Render();
-        if (cloud.Ready && cloud.Auth?.HasClient == true && !cloud.SignedIn)
+        // Question 37a: the browser opens by itself only when this profile has a remembered choice (screen C);
+        // otherwise the window shows the list and waits for "Open sign-in" (screen A).
+        if (cloud.Ready && cloud.Auth?.HasClient == true && !cloud.SignedIn && BrowserCatalog.Remembered() != null)
             ContentRendered += StartBrowserSignIn;
         // A new profile opened for an ID that is already signed in (dialog 3.4): go straight to its account check.
         else if (checkNow && cloud.SignedIn)
             ContentRendered += StartAccountCheck;
-        Closed += (_, _) => { _signIn?.Cancel(); _checkRun?.Cancel(); };
+        Closed += (_, _) => { _signIn?.Cancel(); _checkRun?.Cancel(); StopTicking(); };
     }
 
     private async void StartBrowserSignIn(object? sender, EventArgs e)
     {
         ContentRendered -= StartBrowserSignIn;
-        await SignIn();
+        var remembered = BrowserCatalog.Remembered();
+        if (remembered == null) return;
+        _openedRemembered = true;
+        await SignIn(remembered);
     }
 
     private async void StartAccountCheck(object? sender, EventArgs e)
@@ -93,6 +121,8 @@ public sealed class CloudSetupWindow : Window
         _body.Children.Add(Ui.H1(_step switch
         {
             1 when _clash != null => "This Google ID is already in use",
+            1 when _expired && _signIn == null && !_cloud.SignedIn => "The sign-in link has expired",
+            1 when _signIn != null => "Choose your Google account",
             1 => "Your reminders, everywhere",
             2 => CheckHeading(),
             _ => "Account & Sync ready",
@@ -110,20 +140,18 @@ public sealed class CloudSetupWindow : Window
                     : "For this build, select a Google Desktop client from your Remindly Firebase project."));
                 _body.Children.Add(Action("Select Google Desktop client JSON…", SelectClient));
             }
-            if (_signIn != null)
-            {
-                _body.Children.Add(Action("Cancel sign-in", () => _signIn?.Cancel()));
-            }
+            if (_signIn != null) RenderWaiting();
+            else if (_expired && !_cloud.SignedIn) RenderExpired();
+            else if (_cloud.SignedIn && !_chooseAgain)
+                _body.Children.Add(Action("Sign in with another Google ID…", () => { _chooseAgain = true; Render(); }));
             else
             {
-                var signIn = Action("Continue with Google", async () => await SignIn(), primary: true);
-                signIn.IsEnabled = _cloud.Ready && auth?.HasClient == true;
-                _body.Children.Add(signIn);
+                RenderBrowserChoice(_cloud.Ready && auth?.HasClient == true);
                 if (!_cloud.SignedIn && auth is { HasBundledClient: true, HasSavedClient: true })
                     _body.Children.Add(Action("Use Remindly’s built-in sign-in settings", () =>
                     {
                         auth.ClearClient();
-                        _message = "Built-in settings selected. Continue with Google to sign in.";
+                        _message = "Built-in settings selected. Choose a browser and open sign-in.";
                         Render();
                     }));
             }
@@ -283,25 +311,221 @@ public sealed class CloudSetupWindow : Window
         Render();
     }
 
-    private async Task SignIn()
+    /// <summary>
+    /// One sign-in attempt. Remindly makes the starting link and waits for Google's answer on this PC; the link is
+    /// opened in <paramref name="openIn"/> and/or copied. While the attempt runs the same link can be copied again or
+    /// opened in other browsers (<see cref="UseLink"/>): the first answer from Google wins.
+    /// </summary>
+    private async Task SignIn(SignInBrowser? openIn = null, bool copy = false)
     {
-        if (_signIn != null) return;
+        if (_signIn != null) { UseLink(openIn, copy); return; }
         using var attempt = new CancellationTokenSource();
         _signIn = attempt;
-        _message = "Choose your Google account in the browser, then return to Remindly.";
+        _link = null; _openedIn = null; _browserError = null; _copied = false; _copyFailed = false;
+        _expired = false; _backToChoice = false; _message = null;
         Render();
         bool signedIn = false;
         try
         {
-            signedIn = await _cloud.SignInAsync(attempt.Token);
-            _message = signedIn ? "Signed in as " + _cloud.Email : _cloud.Auth?.LastError ?? "Sign-in was not completed.";
+            signedIn = await _cloud.SignInAsync(attempt.Token, link => RunOnWindow(() =>
+            {
+                _link = link;
+                StartTicking();
+                UseLink(openIn, copy);
+            }));
+            _expired = !signedIn && _cloud.Auth?.LastFailure == SignInFailure.Expired;
+            _message = signedIn ? "Signed in as " + _cloud.Email
+                : (_expired && !_cloud.SignedIn) || _backToChoice ? null
+                : _cloud.Auth?.LastError ?? "Sign-in was not completed.";
         }
-        catch (Exception ex) { _message = ex.Message; }
-        finally { _signIn = null; }
+        catch (Exception ex)
+        {
+            Log.Error("Sign-in could not be started", ex);
+            _message = ex.Message;
+        }
+        finally
+        {
+            _signIn = null; _link = null; _openedRemembered = false; StopTicking();
+        }
         if (!IsVisible) return;
+        if (signedIn) _chooseAgain = false;
         if (signedIn && SameIdInAnotherProfile()) { _step = 1; Render(); return; }
         if (signedIn) await RunCheck();
         else Render();
+    }
+
+    private void RunOnWindow(Action action)
+    {
+        if (Dispatcher.CheckAccess()) action();
+        else Dispatcher.Invoke(action);
+    }
+
+    /// <summary>Opens the link of the attempt under way in a browser and/or copies it (screens B, C, E).</summary>
+    private void UseLink(SignInBrowser? openIn, bool copy)
+    {
+        if (_link == null) return;
+        if (openIn != null)
+        {
+            if (BrowserCatalog.Open(openIn, _link.Url)) { _openedIn = openIn.Name; _browserError = null; }
+            else
+            {
+                // Screen E: never fall back to the default browser on our own — the user chose not to use it.
+                _browserError = $"{openIn.Name} could not be opened (it may have been removed). Nothing was opened instead.";
+                _openedRemembered = false;
+            }
+        }
+        if (copy)
+        {
+            _copied = BrowserCatalog.Copy(_link.Url);
+            _copyFailed = !_copied;
+        }
+        Render();
+    }
+
+    private void StartTicking()
+    {
+        StopTicking();
+        _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _tick.Tick += (_, _) =>
+        {
+            if (_link != null && _timerText != null)
+                _timerText.Text = SignInBrowsers.Countdown(_link.ExpiresAt, DateTimeOffset.UtcNow);
+        };
+        _tick.Start();
+    }
+
+    private void StopTicking()
+    {
+        _tick?.Stop();
+        _tick = null;
+    }
+
+    private string? ProfileNameForChoice() => ProfileHub.ShowsIdentity ? ProfileHub.Me.Name : null;
+
+    /// <summary>Screen A: "Open Google sign-in in" — the browsers on this PC, "Other program…", remember, open or copy.</summary>
+    private void RenderBrowserChoice(bool canSignIn)
+    {
+        if (_browsers == null)
+        {
+            var remembered = AppState.Current.Settings;
+            (_browsers, _selected) = SignInBrowsers.Preselect(BrowserCatalog.Registered(),
+                remembered.SignInBrowserPath, remembered.SignInBrowserName);
+        }
+        var group = new StackPanel { Margin = new Thickness(0, 10, 0, 4) };
+        group.Children.Add(Ui.Sub("OPEN GOOGLE SIGN-IN IN"));
+        if (_browsers.Count == 0)
+            group.Children.Add(Ui.Sub("Windows lists no browsers on this PC. Use “Other program…” or copy the sign-in link."));
+        for (int i = 0; i < _browsers.Count; i++)
+        {
+            int index = i;
+            var b = _browsers[i];
+            var label = b.IsWindowsDefault ? Ui.Stack(Ui.Text(b.Name), Ui.Sub("Windows default")) : (UIElement)Ui.Text(b.Name);
+            var option = new RadioButton
+            {
+                GroupName = "sign-in-browser",
+                Content = label,
+                IsChecked = index == _selected,
+                Margin = new Thickness(0, 4, 0, 4),
+                VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            option.Checked += (_, _) => _selected = index;
+            group.Children.Add(option);
+        }
+        group.Children.Add(Action("Other program…", () =>
+        {
+            var picked = BrowserCatalog.PickProgram(this);
+            if (picked == null) return;
+            int at = _browsers.FindIndex(x => SignInBrowsers.SamePath(x.ExePath, picked.ExePath));
+            if (at < 0) { _browsers.Add(picked); at = _browsers.Count - 1; }
+            _selected = at;
+            Render();
+        }));
+        _body.Children.Add(group);
+        _body.Children.Add(Ui.Setting(SignInBrowsers.RememberLabel(ProfileNameForChoice()), _rememberChoice, on => _rememberChoice = on));
+
+        var chosen = _selected >= 0 && _selected < _browsers.Count ? _browsers[_selected] : null;
+        var open = Action("Open sign-in", async () =>
+        {
+            var browser = _selected >= 0 && _selected < _browsers.Count ? _browsers[_selected] : null;
+            if (browser == null) return;
+            if (_rememberChoice) BrowserCatalog.Remember(browser);
+            await SignIn(browser);
+        }, primary: true);
+        open.IsEnabled = canSignIn && chosen != null;
+        var copy = Action("Copy sign-in link", async () => await SignIn(copy: true));
+        copy.IsEnabled = canSignIn;
+        var row = Ui.Row(open, copy);
+        if (!_cloud.SignedIn) row.Children.Add(Action("Not now", Close));
+        else row.Children.Add(Action("Back", () => { _chooseAgain = false; Render(); }));
+        _body.Children.Add(row);
+    }
+
+    /// <summary>Screens B, C and E: waiting for Google, with the link always at hand.</summary>
+    private void RenderWaiting()
+    {
+        string where = _link == null ? "Preparing the sign-in link…"
+            : _openedIn == null ? "The sign-in link is ready."
+            : _openedRemembered ? $"Opened in {_openedIn} (your choice for {(ProfileNameForChoice() is { } p ? "“" + p + "”" : "this PC")})."
+            : $"Opened in {_openedIn}.";
+        _timerText = Ui.Text(_link == null ? "" : SignInBrowsers.Countdown(_link.ExpiresAt, DateTimeOffset.UtcNow), 14, FontWeights.Bold);
+        _timerText.HorizontalAlignment = HorizontalAlignment.Right;
+        _body.Children.Add(Ui.Columns("*,Auto", Ui.Text(where + " Waiting for Google…"), _timerText));
+
+        if (_browserError != null) _body.Children.Add(Ui.Text(_browserError, 13.5, color: Ui.Res("DangerBrush")));
+        if (_copied) _body.Children.Add(Ui.Text("Sign-in link copied. Paste it into the address bar of any browser on this PC.", 13.5, color: Ui.Res("SuccessBrush")));
+        if (_copyFailed && _link != null)
+        {
+            _body.Children.Add(Ui.Sub("Could not copy: the clipboard is busy. Try again, or select the link below and copy it."));
+            var box = new TextBox { Text = _link.Url, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 90, Margin = new Thickness(0, 4, 0, 4) };
+            box.GotFocus += (_, _) => box.SelectAll();
+            _body.Children.Add(box);
+        }
+
+        var copy = _openedIn == null
+            ? Action("Copy sign-in link", () => UseLink(null, copy: true), primary: true)
+            : Action("Copy sign-in link", () => UseLink(null, copy: true));
+        copy.IsEnabled = _link != null;
+        var another = Action("Open in another browser ▾", () => { });
+        another.IsEnabled = _link != null;
+        another.Click += (_, _) => OpenAnotherMenu(another);
+        _body.Children.Add(Ui.Row(copy, another, Action("Cancel", () => _signIn?.Cancel())));
+        _body.Children.Add(Ui.Sub("Copy the link from here, not from the browser's address bar: the address a browser shows belongs to that browser only."));
+        _body.Children.Add(Ui.Sub("The link works on this PC only and until the countdown ends. It carries no password."));
+    }
+
+    private void OpenAnotherMenu(Button anchor)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var b in _browsers ?? BrowserCatalog.Registered())
+        {
+            var browser = b;
+            var item = new MenuItem { Header = b.IsWindowsDefault ? b.Name + "  (Windows default)" : b.Name };
+            item.Click += (_, _) => UseLink(browser, copy: false);
+            menu.Items.Add(item);
+        }
+        var other = new MenuItem { Header = "Other program…" };
+        other.Click += (_, _) => { var picked = BrowserCatalog.PickProgram(this); if (picked != null) UseLink(picked, copy: false); };
+        menu.Items.Add(other);
+        menu.Items.Add(new Separator());
+        var change = new MenuItem { Header = "Change the browser for this profile…" };
+        change.Click += (_, _) =>
+        {
+            _backToChoice = true;
+            _rememberChoice = true;
+            _signIn?.Cancel();
+        };
+        menu.Items.Add(change);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Screen D: Google did not answer in time; a link copied earlier no longer works.</summary>
+    private void RenderExpired()
+    {
+        _body.Children.Add(Ui.Text($"Google did not answer within {(int)SignInBrowsers.LinkLifetime.TotalMinutes} minutes. Nothing was changed. A link copied earlier no longer works.",
+            13.5, color: Ui.Res("AmberBrush")));
+        _body.Children.Add(Ui.Row(
+            Action("Get a new link", () => { _expired = false; Render(); }, primary: true),
+            Action("Not now", Close)));
     }
 
     /// <summary>

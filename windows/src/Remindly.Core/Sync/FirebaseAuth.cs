@@ -64,6 +64,9 @@ public sealed class AuthSession
 
 public enum AuthState { SignedOut, SigningIn, SignedIn, Error }
 
+/// <summary>Why an interactive sign-in did not finish.</summary>
+public enum SignInFailure { None, Cancelled, Expired, Other }
+
 /// <summary>
 /// Google Sign-In for a desktop app (OAuth 2.0 loopback + PKCE, system browser — Google blocks
 /// embedded web views), exchanged for a Firebase Auth session through the Identity Toolkit REST
@@ -146,9 +149,20 @@ public sealed class FirebaseAuth
         Changed?.Invoke();
     }
 
-    /// <summary>Interactive sign-in. Opens the system browser and waits for the loopback redirect.</summary>
-    public async Task<bool> SignInAsync(CancellationToken ct, Action<string>? status = null)
+    /// <summary>Why the last interactive sign-in did not finish (design remindly-2.24.0.D1, screen D).</summary>
+    public SignInFailure LastFailure { get; private set; }
+
+    /// <summary>Tests only: how long a sign-in link works. Normally <see cref="SignInBrowsers.LinkLifetime"/>.</summary>
+    internal TimeSpan LinkLifetimeForTests { get; set; } = SignInBrowsers.LinkLifetime;
+
+    /// <summary>
+    /// Interactive sign-in: waits for Google's answer on this PC. With <paramref name="linkReady"/> the caller gets the
+    /// starting link and decides where it is opened (a chosen browser, the clipboard, or both); without it the link is
+    /// opened in the Windows default browser as before.
+    /// </summary>
+    public async Task<bool> SignInAsync(CancellationToken ct, Action<string>? status = null, Action<SignInLink>? linkReady = null)
     {
+        LastFailure = SignInFailure.None;
         var client = Client;
         if (client == null) { LastError = "No Google Desktop client configured."; State = AuthState.Error; Changed?.Invoke(); return false; }
         State = AuthState.SigningIn; LastError = null; Changed?.Invoke();
@@ -179,9 +193,24 @@ public sealed class FirebaseAuth
                 ["prompt"] = "select_account consent",
             });
             status?.Invoke("Waiting for you to choose a Google account in the browser…");
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            // The link works in any browser on this PC until Remindly stops waiting; Google's own page address that a
+            // browser then shows is tied to that browser, which is why the starting link is the one handed out.
+            var expiresAt = DateTimeOffset.UtcNow + LinkLifetimeForTests;
+            if (linkReady != null) linkReady(new SignInLink(url, expiresAt));
+            else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
-            var ctx = await listener.GetContextAsync().WaitAsync(TimeSpan.FromMinutes(5), ct);
+            // The same link may be open in more than one browser: the first answer from Google wins. A request that
+            // is not an answer at all (a browser asking for an icon, a prefetch) is refused and the wait goes on.
+            HttpListenerContext ctx;
+            while (true)
+            {
+                var left = expiresAt - DateTimeOffset.UtcNow;
+                if (left <= TimeSpan.Zero) throw new TimeoutException();
+                ctx = await listener.GetContextAsync().WaitAsync(left, ct);
+                var probe = ctx.Request.QueryString;
+                if (probe["code"] != null || probe["error"] != null) break;
+                try { ctx.Response.StatusCode = 404; ctx.Response.Close(); } catch { /* the browser went away */ }
+            }
             var q = ctx.Request.QueryString;
             var err = q["error"]; var code = q["code"]; var st = q["state"];
             var ok = err == null && code != null && st == state;
@@ -226,8 +255,18 @@ public sealed class FirebaseAuth
             Log?.Invoke($"Signed in as {s.Email} (uid {s.Uid[..Math.Min(6, s.Uid.Length)]}…)", null);
             return true;
         }
+        catch (TimeoutException)
+        {
+            LastFailure = SignInFailure.Expired;
+            LastError = $"The sign-in link has expired: Google did not answer within {(int)LinkLifetimeForTests.TotalMinutes} minutes. Nothing was changed.";
+            State = Session == null ? AuthState.SignedOut : AuthState.SignedIn;
+            Log?.Invoke("Sign-in link expired before Google answered", null);
+            Changed?.Invoke();
+            return false;
+        }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            LastFailure = SignInFailure.Cancelled;
             LastError = "Sign-in cancelled.";
             State = Session == null ? AuthState.SignedOut : AuthState.SignedIn;
             Changed?.Invoke();
@@ -235,6 +274,7 @@ public sealed class FirebaseAuth
         }
         catch (Exception ex)
         {
+            LastFailure = SignInFailure.Other;
             LastError = ex.Message; State = Session != null ? AuthState.SignedIn : AuthState.Error;
             Log?.Invoke("Sign-in failed", ex);
             Changed?.Invoke();
