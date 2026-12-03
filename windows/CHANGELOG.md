@@ -4,6 +4,21 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
+## 2.25.0 — Separate Update and Downgrade windows (03-Dec-2026)
+
+### New
+- **Update window.** It lists only versions newer than the one you run, with the filters **All**, **New Release** and
+  **Beta Updates**; each filter shows how many versions it holds and the newest release is already chosen. The
+  **Update to vx.y.z** button at the top right and **Settings → Updates → Update…** open it.
+- **Downgrade window.** It lists only older versions, with **All Older Version**, **Old Beta Version** and
+  **Old Release Version**. Only **Settings → Updates → Downgrade…** opens it.
+
+### Changed
+- **Version history is now two windows.** Updating and going back are separate, so an older version never shows up
+  where you look for an update.
+- **Fewer questions for a release, more for a step back.** A release update installs once you press
+  **Update to vx.y.z**. A beta asks once more, and a downgrade always asks. Your data is backed up first, as before.
+
 ## 2.24.0 — Android account switcher; no change on Windows (02-Dec-2026)
 
 ### Good to know
