@@ -139,7 +139,10 @@ public static class SmokeTest
         main.OpenProfileSettings(); await Idle();
         Check(CountId(main, "settings-profiles") == 1, "profiles: Settings has exactly one Profiles section");
         Check(Named(main, "Remove Work") is System.Windows.Controls.Button { IsEnabled: true }, "profiles: Work can be removed from another profile");
-        Check(Named(main, "Remove Default") is System.Windows.Controls.Button { IsEnabled: false }, "profiles: the first profile cannot be removed");
+        // D1 (2.24.0): any profile can be removed, the first one and this window's own too; any other can be made the default.
+        Check(Named(main, "Remove Default") is System.Windows.Controls.Button { IsEnabled: true }, "profiles: the first profile (this window) can be removed too");
+        Check(Named(main, "Make Work the default profile") is System.Windows.Controls.Button, "profiles: Work offers Make default");
+        Check(Named(main, "Make Default the default profile") == null, "profiles: the default profile does not offer Make default");
         Check(Named(main, "Start Work with Windows") is System.Windows.Controls.CheckBox { IsChecked: false }, "profiles: Start with Windows is per profile and off for a new one");
         Capture(main, "settings-profiles");
 
@@ -161,8 +164,15 @@ public static class SmokeTest
         await ShowAndCapture(() => new PromptWindow("Update Remindly", "Update with several profiles open",
             "Personal and Work will save, close, update and reopen. Profiles hidden in the tray come back hidden.", "Update now", "Later").Ask(), "profile-update-all");
 
-        Check(ProfileHub.Remove("default") != null, "profiles: removing the first profile is refused");
-        foreach (var id in new[] { "club", "side", "home", "work" }) Check(ProfileHub.Remove(id) == null, $"profiles: {id} removed");
+        Check(ProfileHub.SetDefault("work").Ok && Profiles.DefaultOf(ProfileHub.List).Id == "work", "profiles: Work made the default");
+        main.OpenProfileSettings(); await Idle();
+        Check(Named(main, "Make Personal the default profile") is System.Windows.Controls.Button, "profiles: Personal offers Make default once Work is the default");
+        Capture(main, "settings-profiles-default-work");
+        await ShowAndCapture(() => new RemoveProfileWindow(Profiles.Find(ProfileHub.List, "work")!).Open(), "profile-remove-default");
+        Check(ProfileHub.Remove("default") != null, "profiles: this window's own profile is handed over, never removed inside the UI test");
+        foreach (var id in new[] { "club", "side", "home" }) Check(ProfileHub.Remove(id) == null, $"profiles: {id} removed");
+        Check(ProfileHub.Remove("work", newDefault: "default") == null && Profiles.DefaultOf(ProfileHub.List).Id == "default",
+            "profiles: removing the default profile (Work) makes the chosen one (Personal) the default");
         Check(ProfileHub.Rename("default", "Default").Ok, "profiles: name put back");
         await Idle();
         Check(ProfileHub.List.Count == 1 && main.Title == plainTitle, "profiles: back to one profile, title unchanged again");

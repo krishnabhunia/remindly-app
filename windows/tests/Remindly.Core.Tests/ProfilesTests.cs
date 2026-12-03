@@ -25,13 +25,65 @@ public class ProfileRulesTests
         Assert.Equal(Profiles.Palette[0], only.Colour);
     }
 
+    /// <summary>D1 (2.24.0): the first profile is an ordinary profile — the order is kept, and once removed it stays removed.</summary>
     [Fact]
-    public void FirstProfile_AlwaysExistsAndComesFirst()
+    public void FirstProfile_KeepsItsPlace_AndIsNotMadeAgainOnceRemoved()
     {
         var list = Profiles.Normalize(new[] { new Profile { Id = "work", Name = "Work" }, new Profile { Id = "default", Name = "Personal" } });
-        Assert.Equal(new[] { "default", "work" }, list.Select(p => p.Id));
+        Assert.Equal(new[] { "work", "default" }, list.Select(p => p.Id));
         var withoutFirst = Profiles.Normalize(new[] { new Profile { Id = "work", Name = "Work" } });
-        Assert.Equal(new[] { "default", "work" }, withoutFirst.Select(p => p.Id));
+        Assert.Equal(new[] { "work" }, withoutFirst.Select(p => p.Id));
+        Assert.True(withoutFirst[0].IsDefault);
+    }
+
+    [Fact]
+    public void EmptyList_BecomesOneProfileInTheBaseFolder()
+    {
+        var list = Profiles.Normalize(Array.Empty<Profile>());
+        var only = Assert.Single(list);
+        Assert.Equal("default", only.Id);
+        Assert.True(only.IsDefault);
+    }
+
+    // ---- the default profile (D1, 2.24.0) ----
+
+    [Fact]
+    public void ListFromBeforeDefaults_MakesTheFirstProfileTheDefault()
+    {
+        // 2.23 and 2.24 wrote no IsDefault: their plain start always opened "default", so that stays the default.
+        var list = Profiles.Normalize(new[] { new Profile { Id = "work" }, new Profile { Id = "default" } });
+        Assert.Equal("default", Profiles.DefaultOf(list).Id);
+        Assert.Single(list, p => p.IsDefault);
+    }
+
+    [Fact]
+    public void ExactlyOneDefault_TheFirstMarkedWins()
+    {
+        var list = Profiles.Normalize(new[]
+        {
+            new Profile { Id = "default" }, new Profile { Id = "work", IsDefault = true }, new Profile { Id = "home", IsDefault = true },
+        });
+        Assert.Equal(new[] { "work" }, list.Where(p => p.IsDefault).Select(p => p.Id));
+    }
+
+    [Fact]
+    public void SetDefault_MovesTheMark()
+    {
+        var r = Profiles.SetDefault(Three(), "home");
+        Assert.True(r.Ok);
+        Assert.Equal("home", Profiles.DefaultOf(r.List).Id);
+        Assert.Single(r.List, p => p.IsDefault);
+        Assert.Equal(new[] { "default", "work", "home" }, r.List.Select(p => p.Id));      // the order does not change
+        Assert.False(Profiles.SetDefault(Three(), "nobody").Ok);
+    }
+
+    [Fact]
+    public void DefaultSurvivesTheFile()
+    {
+        var list = Profiles.SetDefault(Three(), "work").List;
+        var json = System.Text.Json.JsonSerializer.Serialize(new ProfileFile { Profiles = list }, Json.Options);
+        var back = Profiles.Normalize(System.Text.Json.JsonSerializer.Deserialize<ProfileFile>(json, Json.Options)!.Profiles);
+        Assert.Equal("work", Profiles.DefaultOf(back).Id);
     }
 
     [Fact]
@@ -42,7 +94,7 @@ public class ProfileRulesTests
             new() { Id = "work" }, new() { Id = "WORK" }, new() { Id = "_removed" }, new() { Id = "..\\up" }, new() { Id = "" }, null,
             new() { Id = "a b" }, new() { Id = "-lead" }, new() { Id = "ok-1" },
         });
-        Assert.Equal(new[] { "default", "work", "ok-1" }, list.Select(p => p.Id));
+        Assert.Equal(new[] { "work", "ok-1" }, list.Select(p => p.Id));
     }
 
     [Fact]
@@ -51,7 +103,8 @@ public class ProfileRulesTests
         var many = Enumerable.Range(1, 9).Select(i => new Profile { Id = "p" + i, Name = "P" + i });
         var list = Profiles.Normalize(many);
         Assert.Equal(5, list.Count);
-        Assert.Equal("default", list[0].Id);
+        Assert.Equal("p1", list[0].Id);
+        Assert.Equal("p5", list[4].Id);
     }
 
     [Fact]
@@ -162,7 +215,7 @@ public class ProfileRulesTests
             Assert.Equal(fine, Profiles.NewId(fine, Array.Empty<string>()));
         }
         // A hand-edited list naming a device is dropped instead of leaving a profile that can never open.
-        Assert.Equal(new[] { "default", "work" }, Profiles.Normalize(new[] { new Profile { Id = "con" }, new Profile { Id = "work" } }).Select(p => p.Id));
+        Assert.Equal(new[] { "work" }, Profiles.Normalize(new[] { new Profile { Id = "con" }, new Profile { Id = "work" } }).Select(p => p.Id));
     }
 
     [Fact]
@@ -200,14 +253,54 @@ public class ProfileRulesTests
     }
 
     [Fact]
-    public void Remove_NeverTakesTheFirstProfile()
+    public void Remove_TakesAnyProfile_TheFirstOneToo()
     {
         var first = Profiles.Remove(Three(), "default");
-        Assert.False(first.Ok);
-        Assert.Equal(3, first.List.Count);
+        Assert.True(first.Ok);
+        Assert.Equal(new[] { "work", "home" }, first.List.Select(p => p.Id));
         var other = Profiles.Remove(Three(), "work");
         Assert.True(other.Ok);
         Assert.Equal(new[] { "default", "home" }, other.List.Select(p => p.Id));
+        Assert.False(Profiles.Remove(Three(), "nobody").Ok);
+    }
+
+    [Fact]
+    public void RemovingTheDefault_MakesTheChosenProfileTheDefault()
+    {
+        var chosen = Profiles.Remove(Three(), "default", newDefault: "home");
+        Assert.Equal("home", Profiles.DefaultOf(chosen.List).Id);
+        Assert.Single(chosen.List, p => p.IsDefault);
+        // Nothing chosen (or a choice that is gone): the first other profile.
+        Assert.Equal("work", Profiles.DefaultOf(Profiles.Remove(Three(), "default").List).Id);
+        Assert.Equal("work", Profiles.DefaultOf(Profiles.Remove(Three(), "default", newDefault: "nobody").List).Id);
+        // Negative control: removing a profile that is not the default never moves the default, whatever is asked.
+        Assert.Equal("default", Profiles.DefaultOf(Profiles.Remove(Three(), "work", newDefault: "home").List).Id);
+    }
+
+    [Fact]
+    public void NextDefault_IsOnlyForTheDefault()
+    {
+        Assert.Equal("work", Profiles.NextDefault(Three(), "default")!.Id);
+        Assert.Equal("home", Profiles.NextDefault(Three(), "default", "home")!.Id);
+        Assert.Null(Profiles.NextDefault(Three(), "work"));
+        Assert.Null(Profiles.NextDefault(Profiles.Normalize(null), "default"));      // the last one: nothing to move to
+    }
+
+    [Fact]
+    public void RemovingTheLastProfile_LeavesOneNewEmptyProfile()
+    {
+        var onlyWork = Profiles.Normalize(new[] { new Profile { Id = "work", Name = "Work", Uid = "u2", Email = "second.id@gmail.com" } });
+        var r = Profiles.Remove(onlyWork, "work", now: 99);
+        Assert.True(r.Ok);
+        var fresh = Assert.Single(r.List);
+        Assert.Equal("default", fresh.Id);                 // the base folder, which holds no profile's data any more
+        Assert.Equal(Profiles.FreshName, fresh.Name);
+        Assert.True(fresh.IsDefault);
+        Assert.Null(fresh.Email);
+        Assert.Equal(99, fresh.CreatedAt);
+        // The very first profile on its own, too.
+        var again = Assert.Single(Profiles.Remove(Profiles.Normalize(null), "default").List);
+        Assert.Equal(Profiles.FreshName, again.Name);
     }
 
     // ---- one Google ID, one profile ----
@@ -297,6 +390,8 @@ public class ProfileRulesTests
         Assert.Equal("this window", Profiles.RowStatus(list[1], "work", open: true));
         Assert.Equal("second.id@gmail.com · open", Profiles.RowStatus(list[1], "default", open: true));
         Assert.Equal("not signed in · closed", Profiles.RowStatus(list[2], "default", open: false));
+        Assert.Equal("this window · default", Profiles.RowStatus(list[0], "default", open: true));
+        Assert.Equal("first.id@gmail.com · closed · default", Profiles.RowStatus(list[0], "work", open: false));
         Assert.Equal("3 of 5", Profiles.CountLabel(list));
     }
 
@@ -463,6 +558,13 @@ public class ProfileRulesTests
     }
 
     [Fact]
+    public void Autostart_WithNothingMarked_StartsTheDefaultProfile()
+    {
+        var list = Profiles.SetDefault(Profiles.Normalize(new[] { new Profile { Id = "default" }, new Profile { Id = "work" } }), "work").List;
+        Assert.Equal(new[] { "work" }, Profiles.AutostartIds(list));
+    }
+
+    [Fact]
     public void NewProfile_DoesNotStartWithWindows_UnlessAsked()
     {
         Assert.False(Profiles.Add(Three(), "Side", null, false, 1).Profile!.StartWithWindows);
@@ -516,14 +618,51 @@ public class ProfileRulesTests
         Assert.Equal(expected, Profiles.JoinNames(names));
 
     [Fact]
-    public void StartArguments_FirstProfileNeedsNone_OthersNameTheirId()
+    public void StartArguments_AlwaysNameTheProfile_ThePlainStartNone()
     {
-        Assert.Equal("", Profiles.StartArguments("default"));
-        Assert.Equal("--tray", Profiles.StartArguments("default", tray: true));
+        // Since 2.26 no --profile means "the default profile", so a launch of the first profile names it (review finding, PR #46).
+        Assert.Equal("--profile default", Profiles.StartArguments("default"));
+        Assert.Equal("--profile default --tray", Profiles.StartArguments("default", tray: true));
+        Assert.Equal("", Profiles.PlainStartArguments());
+        Assert.Equal("--tray --updated", Profiles.PlainStartArguments(tray: true, updated: true));
         Assert.Equal("--profile work", Profiles.StartArguments("work"));
         Assert.Equal("--profile work --tray --updated", Profiles.StartArguments("work", tray: true, updated: true));
         Assert.Equal("--profile work --cloud-setup --data-dir \"C:\\x y\"", Profiles.StartArguments("work", cloudSetup: true, baseDirOverride: "C:\\x y\\"));
     }
+
+    [Fact]
+    public void DesktopShortcut_OfTheFirstProfile_NamesItExactly()
+    {
+        // With no --profile a start opens whichever profile is the default, so a shortcut for "default" must say so.
+        var args = Profiles.StartArguments("default");
+        Assert.Equal("--profile default", args);
+        Assert.True(Profiles.ShortcutStarts(args, "default"));
+        Assert.False(Profiles.ShortcutStarts(args, "work"));
+    }
+
+    [Fact]
+    public void HandOverArguments_NameTheProfileAndTheNewDefault()
+    {
+        Assert.Equal("--finish-remove home --new-default work", Profiles.FinishRemoveArguments("home", "work"));
+        Assert.Equal("--finish-remove home", Profiles.FinishRemoveArguments("home", null));
+        Assert.Equal("--finish-remove home", Profiles.FinishRemoveArguments("home", "..\\bad"));
+        Assert.Equal("--finish-remove home --data-dir \"C:\\x\"", Profiles.FinishRemoveArguments("home", null, "C:\\x\\"));
+    }
+
+    [Theory]
+    [InlineData("profiles", true)]
+    [InlineData("updates", true)]
+    [InlineData("profiles.json", true)]
+    [InlineData("profiles.json.broken-20261203-101500", true)]
+    [InlineData("profiles.lock", true)]
+    [InlineData("update.lock", true)]
+    [InlineData("reopen.json", true)]
+    [InlineData("remindly-data.json", false)]
+    [InlineData("remindly.log", false)]
+    [InlineData("backups", false)]
+    [InlineData("secure", false)]
+    public void SharedEntriesOfTheBaseFolder_AreKnown(string name, bool shared) =>
+        Assert.Equal(shared, Profiles.IsSharedRootEntry(name));
 }
 
 /// <summary>profiles.json on disk: damaged files, two writers, removed folders, reopen notes.</summary>
@@ -657,7 +796,7 @@ public class ProfileStoreTests : IDisposable
     {
         ProfileStore.Update(l => Profiles.Add(l, "Work", null, false, 1));
         var before = File.ReadAllText(AppPaths.ProfilesFile);
-        var r = ProfileStore.Update(l => Profiles.Remove(l, "default"));
+        var r = ProfileStore.Update(l => Profiles.Remove(l, "nobody"));
         Assert.False(r.Ok);
         Assert.Equal(before, File.ReadAllText(AppPaths.ProfilesFile));
     }
@@ -786,11 +925,75 @@ public class ProfileStoreTests : IDisposable
     }
 
     [Fact]
-    public void FirstProfileFolder_CanNeverBeMovedToRemoved()
+    public void BadIds_AreNeverMoved()
     {
-        Assert.Throws<ArgumentException>(() => ProfileStore.MoveToRemoved("default", DateTime.Now));
         Assert.Throws<ArgumentException>(() => ProfileStore.MoveToRemoved("..", DateTime.Now));
         Assert.Null(ProfileStore.MoveToRemoved("never-existed", DateTime.Now));
+    }
+
+    /// <summary>D1: the first profile's data sits in the base folder next to what every profile shares; only its own part moves.</summary>
+    [Fact]
+    public void FirstProfile_MovesItsOwnFilesToRemoved_AndLeavesTheSharedOnes()
+    {
+        ProfileStore.Update(l => Profiles.Add(l, "Work", null, false, 1));
+        Directory.CreateDirectory(Path.Combine(_dir, "profiles", "work"));
+        Directory.CreateDirectory(Path.Combine(_dir, "updates"));
+        Directory.CreateDirectory(Path.Combine(_dir, "secure"));
+        Directory.CreateDirectory(Path.Combine(_dir, "backups"));
+        File.WriteAllText(Path.Combine(_dir, "secure", "session.bin"), "session");
+        File.WriteAllText(Path.Combine(_dir, "remindly-data.json"), "{\"items\":[]}");
+        File.WriteAllText(Path.Combine(_dir, "reopen.json"), "[]");
+        var at = new DateTime(2026, 12, 3, 12, 0, 0);
+
+        var moved = ProfileStore.MoveToRemoved("default", at)!;
+
+        Assert.Equal(Path.Combine(_dir, "profiles", "_removed", "default-20261203-120000"), moved);
+        Assert.True(File.Exists(Path.Combine(moved, "remindly-data.json")));
+        Assert.True(File.Exists(Path.Combine(moved, "secure", "session.bin")));
+        Assert.True(Directory.Exists(Path.Combine(moved, "backups")));
+        Assert.False(File.Exists(Path.Combine(_dir, "remindly-data.json")));
+        // Shared: untouched.
+        Assert.True(File.Exists(AppPaths.ProfilesFile));
+        Assert.True(Directory.Exists(Path.Combine(_dir, "profiles", "work")));
+        Assert.True(Directory.Exists(Path.Combine(_dir, "updates")));
+        Assert.True(File.Exists(Path.Combine(_dir, "reopen.json")));
+        Assert.False(Directory.Exists(Path.Combine(moved, "profiles")));
+    }
+
+    [Fact]
+    public void FirstProfile_MoveBack_PutsEveryFileBackInTheBaseFolder()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "remindly-data.json"), "mine");
+        Directory.CreateDirectory(Path.Combine(_dir, "secure"));
+        var moved = ProfileStore.MoveToRemoved("default", new DateTime(2026, 12, 3, 12, 0, 0))!;
+        Assert.False(File.Exists(Path.Combine(_dir, "remindly-data.json")));
+
+        ProfileStore.MoveBack(moved, "default");
+
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(_dir, "remindly-data.json")));
+        Assert.True(Directory.Exists(Path.Combine(_dir, "secure")));
+        Assert.False(Directory.Exists(moved));
+    }
+
+    [Fact]
+    public void FirstProfile_WithNothingOfItsOwn_HasNothingToMove()
+    {
+        ProfileStore.Update(l => Profiles.Add(l, "Work", null, false, 1));
+        Assert.Null(ProfileStore.MoveToRemoved("default", DateTime.Now));
+    }
+
+    [Fact]
+    public void ListWithoutTheFirstProfile_StaysThatWayOnDisk()
+    {
+        ProfileStore.Update(l => Profiles.Add(l, "Work", null, false, 1));
+        ProfileStore.Update(l => Profiles.Remove(l, "default"));
+        var list = ProfileStore.Load();
+        Assert.Equal(new[] { "work" }, list.Select(p => p.Id));
+        Assert.Equal("work", Profiles.DefaultOf(list).Id);
+        // Negative control: with no file at all the base folder's profile is still there (an install from before profiles).
+        File.Delete(AppPaths.ProfilesFile);
+        Assert.Contains(ProfileStore.Load(), p => p.Id == "default");
     }
 
     // ---- rolling back to a build from before profiles (review finding, PR #35) ----
@@ -804,6 +1007,24 @@ public class ProfileStoreTests : IDisposable
     [InlineData("3.0.0", true)]
     public void OnlyBuildsFrom223_KnowProfiles(string version, bool expected) =>
         Assert.Equal(expected, Remindly.Core.Updates.UpdateLogic.SupportsProfiles(version));
+
+    [Theory]
+    [InlineData("2.24.0", false)]
+    [InlineData("2.25.0", false)]
+    [InlineData("2.26.0-beta001", true)]
+    [InlineData("2.26.0", true)]
+    public void OnlyBuildsFrom226_KnowAnyDefaultProfile(string version, bool expected) =>
+        Assert.Equal(expected, Remindly.Core.Updates.UpdateLogic.SupportsAnyDefaultProfile(version));
+
+    [Fact]
+    public void RollbackWarning_OnlyWhenTheDefaultWouldChange()
+    {
+        string W(string v, bool exists, bool isDefault) => Remindly.Core.Updates.UpdateLogic.DefaultProfileWarning(v, exists, isDefault, "Work");
+        Assert.Equal("", W("2.24.0", exists: true, isDefault: true));        // nothing changes for the user
+        Assert.Equal("", W("2.26.0", exists: false, isDefault: false));      // that build knows defaults
+        Assert.Contains("not Work", W("2.25.0", exists: true, isDefault: false));
+        Assert.Contains("first profile was removed", W("2.23.0", exists: false, isDefault: false));
+    }
 
     [Fact]
     public void RollbackFromAnotherProfile_IsAlsoSavedWhereTheOldBuildReads()

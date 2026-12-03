@@ -385,9 +385,9 @@ public sealed class UpdateCoordinator
                 }
             }
             // Profiles: the new copy waits until every old copy is gone, then reopens the profiles that noted themselves.
-            // It always starts as the first profile (no --profile), which is the one that reads the notes.
+            // It is a plain start (no --profile): it opens the default profile, which is the one that reads the notes.
             App.Current.NoteForReopen();
-            var restartArgs = Profiles.StartArguments(Profiles.DefaultId, tray: hidden, baseDirOverride: ProfileHub.BaseOverride, updated: true);
+            var restartArgs = Profiles.PlainStartArguments(tray: hidden, baseDirOverride: ProfileHub.BaseOverride, updated: true);
             using var restarted = Process.Start(new ProcessStartInfo(exe, restartArgs) { UseShellExecute = false, WorkingDirectory = InstallInfo.ExeDirectory });
             if (restarted is null) throw new InvalidOperationException("The selected portable executable did not start.");
             Log.Info("Portable copy replaced; restarting " + exe);

@@ -27,6 +27,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -340,7 +341,8 @@ fun AccountSettingsRows() {
                     TextButton(onClick = { menu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "More for ${a.name}" }) { Text("⋮", fontWeight = FontWeight.Bold) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = a })
-                        if (!isActive) DropdownMenuItem(text = { Text("Remove from this phone", color = OverdueRed) }, onClick = { menu = false; removing = a })
+                        // D1: the active ID can be removed too — the phone signs out of it first, then switches on.
+                        DropdownMenuItem(text = { Text("Remove from this phone", color = OverdueRed) }, onClick = { menu = false; removing = a })
                     }
                 }
             }
@@ -353,16 +355,34 @@ fun AccountSettingsRows() {
         style = MaterialTheme.typography.labelSmall, color = InkHint)
 
     removing?.let { a ->
+        val isActive = a.uid == file.active
+        val others = file.accounts.filter { it.uid != a.uid }
+        var next by remember(a.uid) { mutableStateOf(accountAfterRemoving(file, a.uid)?.uid) }
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${a.name} from this phone?") },
             text = {
-                Text("${a.email.ifBlank { a.name }}: its tasks, lists and calls leave this phone. A backup copy is kept first " +
-                    "(Settings → Backup & Restore → set-aside data) until you delete it. The Google account and its cloud data are not touched.")
+                Column {
+                    Text("${a.email.ifBlank { a.name }}: its tasks, lists and calls leave this phone. A backup copy is kept first " +
+                        "(Settings → Backup & Restore → set-aside data) until you delete it. The Google account and its cloud data are not touched.")
+                    if (isActive) {
+                        Text(
+                            if (others.isEmpty()) "${a.name} is the active ID and the only one saved. The phone signs out of it first and then stays on \"This phone, no account\"."
+                            else "${a.name} is the active ID. The phone signs out of it first, removes it, then switches to:",
+                            modifier = Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold
+                        )
+                        others.forEach { o ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { next = o.uid }) {
+                                RadioButton(selected = next == o.uid, onClick = { next = o.uid })
+                                Text(accountLabel(o), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val problem = Accounts.remove(context, a.uid)
+                    val problem = if (isActive) Accounts.removeActive(context, a.uid, next) else Accounts.remove(context, a.uid)
                     removing = null
                     Accounts.notice.value = problem ?: "${a.name} was removed from this phone. A backup copy was kept."
                 }) { Text("Remove", color = OverdueRed, fontWeight = FontWeight.Bold) }
