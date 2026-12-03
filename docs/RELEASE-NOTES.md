@@ -1,4 +1,4 @@
-# Remindly 2.25.0 — 3 Dec 2026
+# Remindly 2.26.0 — 3 Dec 2026
 
 **Windows: choose the browser for Google sign-in, or copy a sign-in link that works in any browser.**
 
@@ -12,6 +12,26 @@
 - **Limitation:** the link works on this PC only, because Google sends its answer back to Remindly on this PC.
 
 Implementation: [Issue #40](https://github.com/krishnabhunia/remindly-app/issues/40) · design `docs/design/remindly-2.24.0.D1-design.html`.
+
+---
+
+# Remindly 2.25.0 — 3 Dec 2026
+
+**Windows: share and copy a task list.**
+
+- **New — Share ▾ (Windows):** inside a task list, on Unsorted, All tasks and Learn. The text is one task per line, for example "Pay rent - Done".
+- **New — One-click copies:** Copy full list, Copy Active only, Copy Done only and Copy item names only; Ctrl+Shift+C copies the full open list. Paste anywhere.
+- **New — Share window:** Full list, Active, Done or Choose items (tick the tasks); switches for the status, the list name on top and line numbers; a preview of the exact text; then Copy, WhatsApp or E-mail.
+- **New — Lists page:** Share… and Copy full list in each list card's ⋯ menu.
+- **New — Settings → Sharing a list → Task lists:** three switches for the starting state.
+- **Rules:** only the task name and status are written; Personal and deleted tasks are left out; sharing only reads the list.
+- **Not in this release:** the design's "More apps…" button (the Windows Share window), because it needs a change to how the app is built. A list too long for a WhatsApp or mail link is copied instead.
+- **Android and macOS:** no change in this release.
+- **Verification:** the text of all five scenarios, the order, the left-out tasks, the link limit and the window placement are covered by automated tests with negative controls; CI opens the Share window, runs the five scenarios and every button without starting a browser or mail app. Pasting into other apps, WhatsApp and the mail app opening are on the device checklist (section SH).
+
+Implementation: [Issue #38](https://github.com/krishnabhunia/remindly-app/issues/38) · design `docs/design/remindly-2.22.0.D1-design.html`.
+
+---
 
 # Remindly 2.24.0 — 2 Dec 2026
 

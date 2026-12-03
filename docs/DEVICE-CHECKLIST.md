@@ -181,6 +181,53 @@ X10 ☐ ⚑ Notifications denied (from X2): set a 1-minute Alarm item. Record wh
       sound yes/no, card yes/no. (Android normally hides the full-screen card when notifications are
       off. The permission text says "alarms may still sound" — confirm or correct it.)
 
+## SH. WINDOWS: SHARE AND COPY A TASK LIST (2.25.0, issue #38) — one PC; WhatsApp Desktop or Web; a mail app
+
+Automated: the text of all five scenarios, the order, the tasks left out, the messages, the link limit and the window
+placement (Core tests with negative controls); the menus, the Share window, its chips, picker, switches and buttons
+open and work in CI, where no browser or mail app is started. NOT automated: everything below — nobody has looked at
+these screens or pasted the text on a real PC yet.
+Make a list "My list" with tasks A to H; tick A, C, D and G so they are Done.
+
+THE BUTTON AND THE MENU
+SH1 ☐ Open "My list". EXPECT: a "Share ▾" button left of "Edit list…". ⚑ Look at it in all four designs
+      (Settings → Appearance), also with the window made narrow. Not seen on a screen yet.
+SH2 ☐ Click Share ▾. EXPECT: Copy full list (Ctrl+Shift+C) · Copy Active only (4) · Copy Done only (4) ·
+      Copy item names only · Choose items… · Share…. The menu ends above the lower quarter of the window.
+SH3 ☐ Copy full list, then paste in Notepad (Ctrl+V). EXPECT: eight lines, "A - Done" … "H - Active", one per line,
+      and the message "Copied 8 lines · paste it anywhere". Paste also into Word and a browser text box.
+SH4 ☐ Copy Active only → B, E, F, H. Copy Done only → A, C, D, G. Copy item names only → A to H with no status.
+SH5 ☐ Press Ctrl+Shift+C inside the list, then paste. EXPECT: the same eight lines as SH3.
+SH6 ☐ Open a list with no Done task and click Share ▾. EXPECT: "Copy Done only" is greyed.
+
+THE SHARE WINDOW
+SH7 ☐ Share ▾ → Share…. EXPECT: "Full list · 8" selected, the preview shows the eight lines, the summary reads
+      "8 lines · 4 done · 4 active". ⚑ The window ends above the lower quarter of the screen; with a second monitor,
+      note where it opens.
+SH8 ☐ Click Active, then Done. EXPECT: the preview changes to four lines each time.
+SH9 ☐ Click Choose items. EXPECT: a list of A to H with a Done or Active tag, all ticked. Untick all but A, G, H.
+      EXPECT: preview "A - Done / G - Done / H - Active", chip "Choose items · 3 of 8".
+SH10 ☐ Tick: None. EXPECT: Copy, WhatsApp and E-mail greyed and "Nothing to share · tick at least one item." in red.
+SH11 ☐ Untick "Show status" → names only. Tick "List name on top" and "Number the lines" → "My list:-", a blank
+      line, "1. A - Done" ….
+SH12 ☐ Copy. EXPECT: the window closes, the message counts the lines, and the paste matches the preview.
+SH13 ☐ ⚑ WhatsApp. EXPECT: WhatsApp Desktop or Web opens with the text filled in and asks for the chat. If nothing
+      opens: the list was copied instead and a message says so.
+SH14 ☐ ⚑ E-mail. EXPECT: your mail app opens a new message, subject "My list", the lines as the body, one per line.
+      With no mail app set up: the list is copied instead and a message says so.
+SH15 ☐ ⚑ A long list (about 150 tasks): WhatsApp and E-mail. EXPECT: "This list is too long to hand to WhatsApp
+      directly, so it was copied…". Then try a list of about 60 tasks: if WhatsApp or the mail app opens with the
+      text cut short, report it — the limit (2,000 characters) is then too high for this PC.
+
+OTHER PLACES
+SH16 ☐ Lists page: ⋯ on a list card. EXPECT: Share… and Copy full list on top, then Edit, Pin, Delete. The Unsorted
+      card has a ⋯ with those two lines only.
+SH17 ☐ All tasks, Unsorted and Learn each have Share ▾ and share what that page holds.
+SH18 ☐ Mark one task Personal. EXPECT: it is left out and the message ends "(1 Personal task left out)".
+SH19 ☐ Settings → Sharing a list → Task lists: switch "Number the lines" on, close and reopen Remindly. EXPECT: still
+      on; Copy full list now writes "1. A - Done"; the Share window opens with it ticked. Switch it off again.
+SH20 ☐ After all of the above, on the phone: the list and its tasks are unchanged (sharing only reads).
+
 ## AS. ANDROID ACCOUNT SWITCHER (2.24.0, issue #36) — one phone, TWO Google IDs: "first" and "second"
 
 Automated: the rules, the switch order, alarms cancelled and armed again, the upload gate during a switch, the cap,
@@ -311,7 +358,7 @@ PF22 ☐ Close everything. Open %LOCALAPPDATA%\Remindly\profiles.json in Notepad
       profiles.json.broken-… is beside it; no data lost in any profile.
 PF23 ☐ Run: Remindly.exe --profile nothere. EXPECT: a message that the profile does not exist; nothing starts.
 
-## SB. SIGN-IN BROWSER (2.25.0, issue #40) — Windows, needs two browsers (e.g. Edge = default, and your custom one)
+## SB. SIGN-IN BROWSER (2.26.0, issue #40) — Windows, needs two browsers (e.g. Edge = default, and your custom one)
 
 Automated: the browser list and its order, the remembered choice, the start command (the link as one argument,
 nothing else allowed), the countdown, "a request that is not Google's answer is ignored", and expiry. NOT automated:

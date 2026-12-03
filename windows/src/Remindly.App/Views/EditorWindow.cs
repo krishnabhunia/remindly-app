@@ -14,6 +14,8 @@ public abstract class EditorWindow : Window
 {
     protected readonly StackPanel Form = new() { Margin = new Thickness(20, 12, 20, 12) };
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 8, 14, 14) };
+    // Empty in every editor except the ones that keep Cancel on the left edge (AddButtonsCancelLeft).
+    private readonly StackPanel _leftButtons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(20, 8, 0, 14) };
     protected readonly TextBlock Warning = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20, 0, 20, 0), Visibility = Visibility.Collapsed };
     private bool _guard, _accepted;
     private string? _initialForm;
@@ -32,7 +34,9 @@ public abstract class EditorWindow : Window
         var root = new DockPanel();
         var head = new Border { Background = Ui.Res("AccentSoftBrush"), Padding = new Thickness(20, 12, 20, 12), Child = Ui.Text(title, 17, FontWeights.SemiBold, Ui.Res("AccentInkBrush")) };
         DockPanel.SetDock(head, Dock.Top); root.Children.Add(head);
-        DockPanel.SetDock(_buttons, Dock.Bottom); root.Children.Add(_buttons);
+        var footer = new Grid();
+        footer.Children.Add(_leftButtons); footer.Children.Add(_buttons);
+        DockPanel.SetDock(footer, Dock.Bottom); root.Children.Add(footer);
         DockPanel.SetDock(Warning, Dock.Bottom); root.Children.Add(Warning);
         root.Children.Add(Ui.Scroll(Form)); Content = root;
         KeyDown += (_, e) =>
@@ -84,6 +88,18 @@ public abstract class EditorWindow : Window
         _buttons.Children.Add(WorkspaceUi.Identify(Ui.Btn("Cancel", Close), "editor-cancel", "Cancel editing"));
         var save = WorkspaceUi.Identify(Ui.Primary(saveText, TrySave, "Save (Ctrl+Enter)"), "editor-save", "Save changes");
         save.IsDefault = false; save.Margin = new Thickness(0); _buttons.Children.Add(save);
+    }
+    /// <summary>
+    /// Cancel on the left edge, the extra actions and the primary action on the right (the task Share window,
+    /// design remindly-2.22.0.D1). Returns the primary button so the window can disable it.
+    /// </summary>
+    protected Button AddButtonsCancelLeft(string saveText, string saveTip, params Button[] extra)
+    {
+        _leftButtons.Children.Add(WorkspaceUi.Identify(Ui.Btn("Cancel", Close), "editor-cancel", "Cancel"));
+        foreach (var button in extra) _buttons.Children.Add(button);
+        var save = WorkspaceUi.Identify(Ui.Primary(saveText, TrySave, saveTip), "editor-save", saveText);
+        save.IsDefault = false; save.Margin = new Thickness(0); _buttons.Children.Add(save);
+        return save;
     }
     private void TrySave() { if (Save()) AcceptAndClose(); }
     protected abstract bool Save();

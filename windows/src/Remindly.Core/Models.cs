@@ -265,6 +265,10 @@ public sealed record AppSettings
     /// <summary>The name shown for <see cref="SignInBrowserPath"/>, e.g. "Brave".</summary>
     public string? SignInBrowserName { get; init; }
     public bool CloseToTray { get; init; } = true;
+    // Sharing a task list as text (2.25): how the Share window opens and what the one-click Copy lines write.
+    public bool TaskShareStatus { get; init; } = true;
+    public bool TaskShareHeading { get; init; }
+    public bool TaskShareNumbers { get; init; }
     public bool CloudSyncEnabled { get; init; }
     public bool CloudSyncSetupComplete { get; init; }
     /// <summary>The Firebase uid this PC's data belongs to (login check, 2.22). Empty = never linked to an ID.</summary>

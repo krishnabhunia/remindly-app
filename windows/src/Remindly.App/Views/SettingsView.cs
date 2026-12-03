@@ -166,6 +166,15 @@ public sealed class SettingsView : ScrollViewer, IPage
         var suffix = new TextBox { Text = s.ShareHeadingSuffix, Width = 70 };
         suffix.LostFocus += (_, _) => state.UpdateSettingsQuiet(x => x with { ShareHeadingSuffix = suffix.Text });
         share.Children.Add(Ui.Row(Ui.Sub("Text after the list name "), suffix));
+        // Task lists (2.25): the same section, so the page keeps one place for sharing.
+        share.Children.Add(WorkspaceUi.Identify(Ui.Header("Task lists"), "settings-task-share", "Task lists"));
+        share.Children.Add(Ui.Sub("A task list is shared as \"Pay rent - Done\", one task per line (Share ▾ inside a list). These switches set how the Share window opens and what the one-click Copy lines write."));
+        share.Children.Add(WorkspaceUi.Identify(Ui.Setting("Show status after each task (\" - Done\" / \" - Active\")", s.TaskShareStatus,
+            on => state.UpdateSettingsQuiet(x => x with { TaskShareStatus = on })), "settings-task-share-status", "Show status after each task"));
+        share.Children.Add(WorkspaceUi.Identify(Ui.Setting("List name on top", s.TaskShareHeading,
+            on => state.UpdateSettingsQuiet(x => x with { TaskShareHeading = on }), "Uses the text after the list name set above."), "settings-task-share-heading", "List name on top"));
+        share.Children.Add(WorkspaceUi.Identify(Ui.Setting("Number the lines", s.TaskShareNumbers,
+            on => state.UpdateSettingsQuiet(x => x with { TaskShareNumbers = on })), "settings-task-share-numbers", "Number the lines"));
         _root.Children.Add(Card(share));
 
         // ── Backup ──

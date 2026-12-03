@@ -4,7 +4,7 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
-## 2.25.0 — Choose the browser for Google sign-in (03-Dec-2026)
+## 2.26.0 — Choose the browser for Google sign-in (03-Dec-2026)
 
 ### New
 - **Open Google sign-in in…** The account window lists the browsers on this PC (the Windows default first) and
@@ -18,6 +18,29 @@ section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes 
 ### Changed
 - On a profile's first sign-in the browser no longer opens by itself.
 - A chosen browser that cannot be started is reported; the default browser is not opened in its place.
+
+## 2.25.0 — Share and copy a task list (03-Dec-2026)
+
+### New
+- **Share ▾** inside every task list, on Unsorted, All tasks and Learn. The text is one task per line, for example
+  `Pay rent - Done` and `Call the bank - Active`.
+- **One-click copies** in the Share ▾ menu: **Copy full list**, **Copy Active only**, **Copy Done only** and
+  **Copy item names only**. Paste the result anywhere with Ctrl+V. **Ctrl+Shift+C** copies the full open list.
+- **Share window** (Share ▾ → Share… or Choose items…): choose **Full list**, **Active**, **Done** or **Choose items**
+  and tick the tasks you want. Three switches set each line: Show status, List name on top, Number the lines.
+  The preview shows exactly what is sent. Then **Copy**, **WhatsApp** or **E-mail**.
+- **Lists page:** each list card's ⋯ menu has **Share…** and **Copy full list**, so a list can be shared without opening it.
+- **Settings → Sharing a list → Task lists:** three switches set how the Share window opens and what the one-click
+  copies write.
+
+### Good to know
+- Only the task name and its status are written. Notes, due dates, reminders and priority are never shared.
+  Personal tasks are left out and the message says how many.
+- The order is the page's sort with Done and Active mixed: by due date, then tasks without a date in the order added.
+- A very long list cannot be handed to WhatsApp or a mail app as a link. Remindly copies it instead and tells you to paste it.
+- Sharing only reads the list. Nothing is changed, moved or synced.
+- The design's fourth button, **More apps…** (the Windows Share window), is not in this version: it needs a change to
+  how Remindly is built. Shopping lists keep the share they already had.
 
 ## 2.24.0 — Android account switcher; no change on Windows (02-Dec-2026)
 
