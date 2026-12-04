@@ -565,9 +565,12 @@ public static class Profiles
     /// without --profile opens whichever profile is the default (review finding, PR #46). Only the restart after an
     /// update is a plain start on purpose; it uses <see cref="PlainStartArguments"/>.
     /// </summary>
-    public static string StartArguments(string id, bool tray = false, string? baseDirOverride = null, bool updated = false, bool cloudSetup = false)
+    public static string StartArguments(string id, bool tray = false, string? baseDirOverride = null, bool updated = false, bool cloudSetup = false,
+        bool windowsStart = false)
     {
         var parts = new List<string> { "--profile", string.IsNullOrEmpty(id) ? DefaultId : id };
+        // A profile started by the Windows start-up entry on behalf of another profile: it follows the "At Windows startup" settings too.
+        if (windowsStart) parts.Add("--startup");
         return Finish(parts, tray, baseDirOverride, updated, cloudSetup);
     }
 

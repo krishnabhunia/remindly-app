@@ -165,6 +165,9 @@ public sealed class SettingsView : ScrollViewer, IPage
         gen.Children.Add(Ui.Sub("Snooze length and the time date-only items ring now come from your phone — see Follows your phone below."));
         _root.Children.Add(Card(gen));
 
+        // ── Reminder popups (approved design SP1, 2.29): this PC only ──
+        _root.Children.Add(Card(PopupSection(state)));
+
         // ── Follows your phone (approved S1–S14, S16) ──
         _root.Children.Add(Card(PhoneSection(state)));
 
@@ -548,6 +551,84 @@ public sealed class SettingsView : ScrollViewer, IPage
             grid.Children.Add(label); grid.Children.Add(value);
         }
         sec.Children.Add(grid);
+        return sec;
+    }
+
+    /// <summary>
+    /// Settings → Reminder popups (approved design SP1): the popup layout (A row / B split footer) and what happens to
+    /// reminders that are already due when Windows starts. Kept on this PC only; the phone never sees these.
+    /// </summary>
+    private static StackPanel PopupSection(AppState state)
+    {
+        var s = state.Settings;
+        var sec = Section("Reminder popups", "How reminder cards look and what happens when Windows starts. Only this PC changes; your phone keeps its own notifications.");
+
+        sec.Children.Add(WorkspaceUi.Identify(Ui.Header("Popup layout"), "settings-popup-layout", "Popup layout"));
+        var layouts = new WrapPanel();
+        foreach (var l in PopupLayouts.All)
+        {
+            var code = l.Code;
+            var chip = Ui.Chip(l.Label, "popuplayout", PopupLayouts.Normalize(s.PopupLayout) == code,
+                () => state.UpdateSettingsQuiet(x => x with { PopupLayout = code }));
+            layouts.Children.Add(WorkspaceUi.Identify(chip, "settings-popup-layout-" + code.ToLowerInvariant(), l.Label));
+        }
+        sec.Children.Add(layouts);
+        sec.Children.Add(Ui.Sub("Both layouts have a Dismiss button and a larger ✕. Dismiss closes the card; the reminder is not marked done."));
+        sec.Children.Add(Ui.Row(
+            Ui.Btn("Show a sample popup", () => App.Reminders?.ShowSample(summary: false)),
+            Ui.Btn("Show a sample summary card", () => App.Reminders?.ShowSample(summary: true))));
+
+        sec.Children.Add(WorkspaceUi.Identify(Ui.Header("At Windows startup"), "settings-startup-popups", "At Windows startup"));
+        var options = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+        var maxBox = new ComboBox { Width = 150, HorizontalAlignment = HorizontalAlignment.Left };
+        void Enable()
+        {
+            var now = state.Settings;
+            options.IsEnabled = now.StartupPopups;
+            maxBox.IsEnabled = now.StartupPopups && StartupAlerts.NormalizeMode(now.StartupPopupMode) == StartupAlerts.Each;
+        }
+        sec.Children.Add(WorkspaceUi.Identify(Ui.Setting("Show reminder popups when Windows starts", s.StartupPopups, on =>
+        {
+            state.UpdateSettingsQuiet(x => x with { StartupPopups = on });
+            Enable();
+        }, "Off: reminders that are due when Windows starts wait in the tray (\"3 reminders due\") until you open Remindly."),
+            "settings-startup-popups-on", "Show reminder popups when Windows starts"));
+
+        options.Children.Add(Ui.Text("How to show them", 13.5));
+        var modes = new WrapPanel { Margin = new Thickness(0, 4, 0, 8) };
+        foreach (var m in StartupAlerts.Modes)
+        {
+            var code = m.Code;
+            var chip = Ui.Chip(m.Label, "startupmode", StartupAlerts.NormalizeMode(s.StartupPopupMode) == code, () =>
+            {
+                state.UpdateSettingsQuiet(x => x with { StartupPopupMode = code });
+                Enable();
+            });
+            modes.Children.Add(WorkspaceUi.Identify(chip, "settings-startup-mode-" + code.ToLowerInvariant(), m.Label));
+        }
+        options.Children.Add(modes);
+
+        var delay = new ComboBox { Width = 150, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var d in StartupAlerts.DelayChoices) delay.Items.Add(new ComboBoxItem { Content = StartupAlerts.DelayLabel(d), Tag = d });
+        delay.SelectedIndex = Math.Max(0, StartupAlerts.DelayChoices.ToList().IndexOf(StartupAlerts.NormalizeDelay(s.StartupDelayMinutes)));
+        delay.SelectionChanged += (_, _) =>
+        {
+            if (delay.SelectedItem is ComboBoxItem { Tag: int d }) state.UpdateSettingsQuiet(x => x with { StartupDelayMinutes = d });
+        };
+        options.Children.Add(Ui.Columns("*,Auto", Ui.Text("Wait after sign-in", 13.5), WorkspaceUi.Identify(delay, "settings-startup-delay", "Wait after sign-in")));
+
+        foreach (var n in StartupAlerts.MaxChoices) maxBox.Items.Add(new ComboBoxItem { Content = n.ToString(), Tag = n });
+        maxBox.SelectedIndex = Math.Max(0, StartupAlerts.MaxChoices.ToList().IndexOf(StartupAlerts.NormalizeMax(s.StartupMaxPopups)));
+        maxBox.SelectionChanged += (_, _) =>
+        {
+            if (maxBox.SelectedItem is ComboBoxItem { Tag: int n }) state.UpdateSettingsQuiet(x => x with { StartupMaxPopups = n });
+        };
+        var maxRow = Ui.Columns("*,Auto", Ui.Text("Most popups at once (Each popup)", 13.5), WorkspaceUi.Identify(maxBox, "settings-startup-max", "Most popups at once"));
+        maxRow.Margin = new Thickness(0, 6, 0, 0);
+        options.Children.Add(maxRow);
+        options.Children.Add(Ui.Sub("More than that: the last card lists the rest (\"+N more\"). Reminders that come due while the PC is running still pop up as usual."));
+        sec.Children.Add(options);
+        Enable();
         return sec;
     }
 

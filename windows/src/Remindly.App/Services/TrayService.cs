@@ -12,6 +12,7 @@ public sealed class TrayService : IDisposable
     private readonly WinForms.ToolStripItem _openItem;
     private bool _hintShown;
     private long? _nextFire;
+    private int _waiting;
     private string _iconKey = "";
 
     public TrayService()
@@ -135,8 +136,17 @@ public sealed class TrayService : IDisposable
     public void SetTooltip(long? nextFire)
     {
         _nextFire = nextFire;
-        _icon.Text = Profiles.TrayText($"Remindly {UpdateService.CurrentDisplayVersion}", ProfileHub.List, ProfileHub.Id,
-            nextFire is long n ? $"Next: {Clock.FormatDayTime(n)}" : null);
+        var next = nextFire is long n ? $"Next: {Clock.FormatDayTime(n)}" : null;
+        // Reminders held back at Windows start-up (popups off, or "Tray badge only") are named until Remindly is opened.
+        if (_waiting > 0) next = StartupAlerts.DueCountText(_waiting) + (next == null ? "" : " · " + next);
+        _icon.Text = Profiles.TrayText($"Remindly {UpdateService.CurrentDisplayVersion}", ProfileHub.List, ProfileHub.Id, next);
+    }
+
+    /// <summary>Start-up reminders that did not pop up: the tray tooltip says "3 reminders due" until the window opens.</summary>
+    public void SetWaiting(int count)
+    {
+        _waiting = Math.Max(0, count);
+        SetTooltip(_nextFire);
     }
 
     public void Dispose()

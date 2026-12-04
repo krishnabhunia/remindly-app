@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Threading;
 using Remindly.App.Views;
 using Remindly.Core;
@@ -7,12 +8,16 @@ namespace Remindly.App.Services;
 /// <summary>
 /// Windows' stand-in for Android's AlarmManager: every 15 s it walks recurring items back into
 /// Active on their day and shows every reminder that became due (once — the key is persisted).
+/// After a Windows start the first round follows Settings → Alerts → At Windows startup (approved design SP1):
+/// it waits the chosen time, then shows each popup, one summary card, or nothing but a note in the tray.
 /// </summary>
 public sealed class ReminderService
 {
     private const int MaxOpenAlerts = 4;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(15) };
-    private readonly List<AlertWindow> _open = new();
+    private readonly List<Window> _open = new();
+    private bool _startupPending;
+    private long _startupRelease;
 
     public ReminderService()
     {
@@ -21,8 +26,16 @@ public sealed class ReminderService
         ProfileHub.Changed += Restack;
     }
 
-    public void Start()
+    /// <param name="windowsStart">This program was started by Windows starting (the Run entry), not by the user.</param>
+    public void Start(bool windowsStart = false)
     {
+        if (windowsStart)
+        {
+            var st = AppState.Current;
+            _startupPending = true;
+            _startupRelease = StartupAlerts.ReleaseAt(st.Now, st.Settings.StartupDelayMinutes);
+            Log.Info($"Windows start: reminders wait until {Clock.FormatDayTime(_startupRelease)} ({StartupAlerts.NormalizeMode(st.Settings.StartupPopupMode)}, popups {(st.Settings.StartupPopups ? "on" : "off")})");
+        }
         _timer.Start();
         Tick();
     }
@@ -51,13 +64,17 @@ public sealed class ReminderService
             var muted = new List<string>();
             var due = Reminders.Due(state.Data, state.Now, state.FiredSet(), muted: muted);
             if (muted.Count > 0) { state.MarkFired(muted); Log.Info($"Alerts off on the phone for: {string.Join(", ", muted)}"); }
+            if (_startupPending)
+            {
+                // Still in the wait after sign-in: nothing is marked fired yet, so everything due is shown together after it.
+                if (state.Now < _startupRelease) { App.Tray?.SetTooltip(Reminders.NextFire(state.Data, state.Now)); return; }
+                _startupPending = false;
+                if (due.Count > 0) { ShowStartup(due); App.Tray?.SetTooltip(Reminders.NextFire(state.Data, state.Now)); return; }
+            }
             if (due.Count > 0)
             {
                 state.MarkFired(due.Select(a => a.Key));
-                int room = Math.Max(0, MaxOpenAlerts - _open.Count);
-                foreach (var a in due.Take(room)) Show(a);
-                if (due.Count > room)
-                    App.Tray?.Balloon("Remindly", $"{due.Count - room} more reminder(s) are due — open Remindly to see them.");
+                ShowEach(due);
                 Log.Info($"Alerts shown: {string.Join(", ", due.Select(a => a.Key))}");
             }
             App.Tray?.SetTooltip(Reminders.NextFire(state.Data, state.Now));
@@ -65,16 +82,67 @@ public sealed class ReminderService
         catch (Exception ex) { Log.Error("Reminder tick failed", ex); }
     }
 
-    private void Show(DueAlert a)
+    /// <summary>The first round after a Windows start, split the way Settings → Alerts → At Windows startup says.</summary>
+    private void ShowStartup(List<DueAlert> due)
     {
-        var w = new AlertWindow(a, _open.Count);
+        var s = AppState.Current.Settings;
+        AppState.Current.MarkFired(due.Select(a => a.Key));
+        var plan = StartupAlerts.PlanStartup(s.StartupPopups, s.StartupPopupMode, s.StartupMaxPopups, due.Count);
+        Log.Info($"Windows start: {due.Count} reminder(s) due → {plan.Popups} popup(s), {plan.Summarized} in a summary card, tray note {plan.TrayNote}");
+        if (plan.TrayNote)
+        {
+            App.Tray?.SetWaiting(due.Count);
+            // "Tray badge only" also says it once in a Windows notification; with popups off it stays quiet.
+            if (s.StartupPopups) App.Tray?.Balloon("Remindly", StartupAlerts.DueCountText(due.Count) + " — open Remindly to see them.");
+            return;
+        }
+        foreach (var a in due.Take(plan.Popups)) Show(a);
+        if (plan.Summarized > 0) ShowSummary(due.Skip(plan.Popups).ToList());
+    }
+
+    /// <summary>One popup per reminder, up to the open-card limit; the tray notes any that did not fit.</summary>
+    public void ShowEach(IReadOnlyList<DueAlert> due)
+    {
+        int room = Math.Max(0, MaxOpenAlerts - _open.Count);
+        foreach (var a in due.Take(room)) Show(a);
+        if (due.Count > room)
+            App.Tray?.Balloon("Remindly", $"{due.Count - room} more reminder(s) are due — open Remindly to see them.");
+    }
+
+    /// <summary>
+    /// Settings → Reminder popups: a sample card in the chosen layout. Its record id matches nothing, so Done and
+    /// Snooze change no data; it is never marked fired and never rings.
+    /// </summary>
+    public void ShowSample(bool summary)
+    {
+        long now = AppState.Current.Now;
+        DueAlert Sample(int n, string title) => new(AlertKind.ITEM, -n, now, title, "Sample · nothing is changed", "SAMPLE" + n, false);
+        if (summary)
+            ShowSummary(new[] { Sample(1, "Sample: review the weekly report"), Sample(2, "Sample: call the bank"), Sample(3, "Sample: buy groceries") });
+        else Show(Sample(1, "Sample: review the weekly report"));
+    }
+
+    private double UsedBelow() => _open.OfType<IStackedAlert>().Sum(w => w.StackHeight);
+
+    private void Show(DueAlert a) => Track(new AlertWindow(a, UsedBelow()));
+
+    private void ShowSummary(IReadOnlyList<DueAlert> alerts) => Track(new AlertSummaryWindow(alerts, UsedBelow()));
+
+    private void Track(Window w)
+    {
         _open.Add(w);
+        w.Loaded += (_, _) => Restack();
         w.Closed += (_, _) => { _open.Remove(w); Restack(); };
         w.Show();
     }
 
-    private void Restack()
+    public void Restack()
     {
-        for (int i = 0; i < _open.Count; i++) _open[i].PlaceAt(i);
+        double used = 0;
+        foreach (var w in _open.OfType<IStackedAlert>())
+        {
+            w.PlaceAt(used);
+            used += w.StackHeight;
+        }
     }
 }

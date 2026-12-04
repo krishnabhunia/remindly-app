@@ -118,11 +118,11 @@ public static class ProfileHub
     }
 
     /// <summary>Starts a profile in its own process.</summary>
-    public static bool Launch(string id, bool tray, bool updated = false, bool cloudSetup = false)
+    public static bool Launch(string id, bool tray, bool updated = false, bool cloudSetup = false, bool windowsStart = false)
     {
         try
         {
-            var args = Profiles.StartArguments(id, tray, BaseOverride, updated, cloudSetup);
+            var args = Profiles.StartArguments(id, tray, BaseOverride, updated, cloudSetup, windowsStart);
             AllowForeground();
             using var p = Process.Start(new ProcessStartInfo(InstallInfo.ExePath, args) { UseShellExecute = false, WorkingDirectory = InstallInfo.ExeDirectory });
             if (p == null) throw new InvalidOperationException("the process did not start");

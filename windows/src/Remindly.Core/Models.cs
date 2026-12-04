@@ -286,6 +286,13 @@ public sealed record AppSettings
     public int DefaultDueHour { get; init; } = 9;
     public int DeviceTag { get; init; }
     public string Design { get; init; } = Designs.Default;
+    // Reminders already due when Windows starts (2.29, approved design SP1). Kept on this PC only.
+    public bool StartupPopups { get; init; } = true;
+    public string StartupPopupMode { get; init; } = StartupAlerts.DefaultMode;
+    public int StartupDelayMinutes { get; init; } = StartupAlerts.DefaultDelayMinutes;
+    public int StartupMaxPopups { get; init; } = StartupAlerts.DefaultMaxPopups;
+    /// <summary>Which reminder popup layout this PC uses: <see cref="PopupLayouts"/> A (row) or B (split footer).</summary>
+    public string PopupLayout { get; init; } = PopupLayouts.Default;
 
     /// <summary>
     /// A read-only copy of the phone's own settings that Windows follows (approved S1–S16). It comes from the synced
