@@ -111,6 +111,21 @@ public class StartupAlertsTests
     }
 
     [Fact]
+    public void A_reminder_almost_a_day_old_at_the_start_stays_in_the_backlog_through_the_wait()
+    {
+        var due = Now - Reminders.CatchUpWindowMs + 60_000;   // 23 h 59 min before the start
+        var data = DataStore.Heal(new RemindlyData
+        {
+            Items = { new Item { Id = 77, Tab = Tab.TASKS, Title = "Old", DueAt = due, DueHasTime = true, CreatedAt = 1, UpdatedAt = 1 } },
+        }, Now);
+        var fired = new HashSet<string>();
+        Assert.Empty(Reminders.Due(data, Now + 5 * 60_000, fired));            // after a 5-minute wait it is past the window
+        Assert.Single(Reminders.Due(data, Now, fired));                         // as of the start it is still due
+        data.Items[0] = data.Items[0] with { Done = true };
+        Assert.Empty(Reminders.Due(data, Now, fired));                          // done meanwhile: it drops out
+    }
+
+    [Fact]
     public void Windows_start_launch_of_another_profile_says_so()
     {
         Assert.Equal("--profile work --startup --tray", Profiles.StartArguments("work", tray: true, windowsStart: true));

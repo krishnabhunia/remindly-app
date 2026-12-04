@@ -73,7 +73,12 @@ public sealed class ReminderService
             {
                 // The backlog: reminders that were already due when Windows started. During the wait it is held back
                 // (not marked fired); reminders that come due after the start go through the normal path at once.
-                (var backlog, due) = StartupAlerts.SplitBacklog(due, _startupCutoff);
+                // The backlog is worked out as of the start, so the wait cannot push a reminder past the 24-hour
+                // catch-up window; it is still read from the current data, so done, deleted or moved ones drop out.
+                var mutedAtStart = new List<string>();
+                var backlog = Reminders.Due(state.Data, _startupCutoff, state.FiredSet(), muted: mutedAtStart);
+                if (mutedAtStart.Count > 0) state.MarkFired(mutedAtStart);
+                (_, due) = StartupAlerts.SplitBacklog(due, _startupCutoff);
                 if (state.Now >= _startupRelease)
                 {
                     _startupPending = false;
