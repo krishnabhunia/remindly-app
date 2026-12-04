@@ -16,6 +16,8 @@ public sealed class ReminderService
     private const int MaxOpenAlerts = 4;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly List<Window> _open = new();
+    /// <summary>Sample cards from Settings: stacked with the rest but never counted against the room real reminders need.</summary>
+    private readonly List<Window> _samples = new();
     private bool _startupPending;
     private long _startupRelease;
     /// <summary>The moment this program started: only reminders due by then are the start-up backlog.</summary>
@@ -47,7 +49,7 @@ public sealed class ReminderService
     {
         ProfileHub.Changed -= Restack;
         _timer.Stop();
-        foreach (var w in _open.ToList()) { try { w.Close(); } catch { } }
+        foreach (var w in _open.Concat(_samples).ToList()) { try { w.Close(); } catch { } }
     }
 
     public bool AnyAlertOpen => _open.Count > 0;
@@ -55,7 +57,7 @@ public sealed class ReminderService
     /// <summary>Login check: closes every open alert. After a set-aside they show records that are no longer on this PC.</summary>
     public void CloseAlerts()
     {
-        foreach (var w in _open.ToList()) { try { w.Close(); } catch { } }
+        foreach (var w in _open.Concat(_samples).ToList()) { try { w.Close(); } catch { } }
     }
 
     public void Tick()
@@ -103,6 +105,7 @@ public sealed class ReminderService
             if (s.StartupPopups) App.Tray?.Balloon("Remindly", StartupAlerts.DueCountText(due.Count) + " — open Remindly to see them.");
             return;
         }
+        CloseSamples();
         foreach (var a in due.Take(plan.Popups)) Show(a);
         if (plan.Summarized > 0) ShowSummary(due.Skip(plan.Popups).ToList());
     }
@@ -110,6 +113,7 @@ public sealed class ReminderService
     /// <summary>One popup per reminder, up to the open-card limit; the tray notes any that did not fit.</summary>
     public void ShowEach(IReadOnlyList<DueAlert> due)
     {
+        CloseSamples();
         int room = Math.Max(0, MaxOpenAlerts - _open.Count);
         foreach (var a in due.Take(room)) Show(a);
         if (due.Count > room)
@@ -125,8 +129,14 @@ public sealed class ReminderService
         long now = AppState.Current.Now;
         DueAlert Sample(int n, string title) => new(AlertKind.ITEM, -n, now, title, "Sample · nothing is changed", "SAMPLE" + n, false);
         if (summary)
-            ShowSummary(new[] { Sample(1, "Sample: review the weekly report"), Sample(2, "Sample: call the bank"), Sample(3, "Sample: buy groceries") });
-        else Show(Sample(1, "Sample: review the weekly report"));
+            Track(new AlertSummaryWindow(new[] { Sample(1, "Sample: review the weekly report"), Sample(2, "Sample: call the bank"), Sample(3, "Sample: buy groceries") }, UsedBelow()), sample: true);
+        else Track(new AlertWindow(Sample(1, "Sample: review the weekly report"), UsedBelow()), sample: true);
+    }
+
+    /// <summary>A real reminder is about to show: sample cards make way so they never take its place.</summary>
+    private void CloseSamples()
+    {
+        foreach (var w in _samples.ToList()) { try { w.Close(); } catch { } }
     }
 
     /// <summary>
@@ -137,31 +147,40 @@ public sealed class ReminderService
     {
         // Room among the other cards. When everything fits, the asking card closes and its place is used too;
         // when it does not, the card stays open with the rest, so it keeps one place for itself.
-        int room = Math.Max(0, MaxOpenAlerts - _open.Count(w => w != excluding));
+        // A sample card's Show all opens samples, which stay out of the real reminders' room.
+        bool sample = excluding != null && _samples.Contains(excluding);
+        int room = sample ? MaxOpenAlerts : Math.Max(0, MaxOpenAlerts - _open.Count(w => w != excluding));
         int take = alerts.Count <= room ? alerts.Count : Math.Max(0, room - (excluding != null ? 1 : 0));
         var shown = alerts.Take(take).ToList();
-        foreach (var a in shown) Show(a);
+        foreach (var a in shown)
+        {
+            if (sample) Track(new AlertWindow(a, UsedBelow()), sample: true);
+            else Show(a);
+        }
         return shown;
     }
 
-    private double UsedBelow() => _open.OfType<IStackedAlert>().Sum(w => w.StackHeight);
+    private IEnumerable<IStackedAlert> Stacked() => _open.Concat(_samples).OfType<IStackedAlert>();
+
+    private double UsedBelow() => Stacked().Sum(w => w.StackHeight);
 
     private void Show(DueAlert a) => Track(new AlertWindow(a, UsedBelow()));
 
     private void ShowSummary(IReadOnlyList<DueAlert> alerts) => Track(new AlertSummaryWindow(alerts, UsedBelow()));
 
-    private void Track(Window w)
+    private void Track(Window w, bool sample = false)
     {
-        _open.Add(w);
+        var list = sample ? _samples : _open;
+        list.Add(w);
         w.Loaded += (_, _) => Restack();
-        w.Closed += (_, _) => { _open.Remove(w); Restack(); };
+        w.Closed += (_, _) => { list.Remove(w); Restack(); };
         w.Show();
     }
 
     public void Restack()
     {
         double used = 0;
-        foreach (var w in _open.OfType<IStackedAlert>())
+        foreach (var w in Stacked())
         {
             w.PlaceAt(used);
             used += w.StackHeight;

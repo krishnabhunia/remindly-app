@@ -181,7 +181,14 @@ public sealed class AlertSummaryWindow : Window, IStackedAlert
         if (_left.Count > 0)
             body.Children.Add(Ui.Sub("Due since " + Clock.FormatDayTime(_left.Min(a => a.FireAt)) + " · waiting since Windows started"));
         _rows.Margin = new Thickness(0, 6, 0, 0);
-        body.Children.Add(_rows);
+        // Long titles or notes can make the rows taller than the screen: they scroll, and the buttons below always show.
+        body.Children.Add(new ScrollViewer
+        {
+            Content = _rows,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            MaxHeight = Math.Max(160, SystemParameters.WorkArea.Height - 240),
+        });
 
         var showAll = Ui.Primary("Show all", () =>
         {
