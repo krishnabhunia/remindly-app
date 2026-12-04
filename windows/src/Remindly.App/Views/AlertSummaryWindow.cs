@@ -34,7 +34,7 @@ public static class AlertParts
         b.VerticalAlignment = VerticalAlignment.Top;
         b.Background = Ui.Res("HoverBrush");
         b.MouseEnter += (_, _) => { b.Background = Ui.Res("DangerBrush"); b.Foreground = Brushes.White; };
-        b.MouseLeave += (_, _) => { b.Background = Ui.Res("HoverBrush"); b.Foreground = Ui.Res("InkHoverBrush"); };
+        b.MouseLeave += (_, _) => { b.Background = Ui.Res("HoverBrush"); b.ClearValue(Control.ForegroundProperty); };
         System.Windows.Automation.AutomationProperties.SetAutomationId(b, "alert-close");
         System.Windows.Automation.AutomationProperties.SetName(b, "Close");
         return b;
@@ -134,6 +134,8 @@ public static class AlertParts
         }
     }
 
+    public static bool CanSnooze(DueAlert a) => a.Kind is AlertKind.ITEM or AlertKind.CALL;
+
     public static void Snooze(DueAlert a, int minutes)
     {
         var state = AppState.Current;
@@ -183,15 +185,22 @@ public sealed class AlertSummaryWindow : Window, IStackedAlert
 
         var showAll = Ui.Primary("Show all", () =>
         {
-            var rest = _left.ToList();
-            Close();
-            App.Reminders?.ShowEach(rest);
+            // As many popups as there is room for; any that do not fit stay on this card (they were already marked
+            // shown, so this card is the only place they can still be acted on).
+            var shown = App.Reminders?.ShowWhatFits(_left, excluding: this) ?? new List<DueAlert>();
+            foreach (var a in shown) _left.Remove(a);
+            if (_left.Count == 0) Close(); else { Rebuild(); App.Reminders?.Restack(); }
         }, "Open each reminder as its own popup");
         var snoozeAll = Ui.Btn($"Snooze all {snooze} min", () =>
         {
-            foreach (var a in _left.ToList()) Try(() => AlertParts.Snooze(a, snooze));
-            Close();
-        });
+            // A shopping day cannot be snoozed: it stays on the card instead of being lost.
+            foreach (var a in _left.Where(AlertParts.CanSnooze).ToList())
+            {
+                Try(() => AlertParts.Snooze(a, snooze));
+                _left.Remove(a);
+            }
+            if (_left.Count == 0) Close(); else { Rebuild(); App.Reminders?.Restack(); }
+        }, "Snoozes tasks and call-backs. Shopping days stay on the card.");
         var dismissAll = Ui.Btn("Dismiss all", Close, "Close this card. Nothing is marked done.");
         System.Windows.Automation.AutomationProperties.SetAutomationId(dismissAll, "alert-dismiss-all");
         body.Children.Add(AlertParts.Actions(PopupLayouts.Split, new[] { showAll }, new[] { snoozeAll, dismissAll }));

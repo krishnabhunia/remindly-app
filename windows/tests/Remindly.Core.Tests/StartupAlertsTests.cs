@@ -102,6 +102,15 @@ public class StartupAlertsTests
     }
 
     [Fact]
+    public void Only_reminders_due_by_the_start_are_the_backlog()
+    {
+        DueAlert A(long at, string key) => new(AlertKind.ITEM, 1, at, "t", "b", key, false);
+        var (backlog, later) = StartupAlerts.SplitBacklog(new[] { A(Now - 3_600_000, "old"), A(Now, "edge"), A(Now + 120_000, "new") }, Now);
+        Assert.Equal(new[] { "old", "edge" }, backlog.Select(a => a.Key));
+        Assert.Equal(new[] { "new" }, later.Select(a => a.Key));
+    }
+
+    [Fact]
     public void Windows_start_launch_of_another_profile_says_so()
     {
         Assert.Equal("--profile work --startup --tray", Profiles.StartArguments("work", tray: true, windowsStart: true));

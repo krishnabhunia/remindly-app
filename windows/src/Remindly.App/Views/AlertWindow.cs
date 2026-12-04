@@ -97,7 +97,8 @@ public sealed class AlertWindow : Window, IStackedAlert
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Act(() => { }); }
-            else if (e.Key == System.Windows.Input.Key.Enter && primary != null) { e.Handled = true; primary(); }
+            // Enter on a focused button (Snooze, Open, Dismiss…) presses that button, not the main action.
+            else if (e.Key == System.Windows.Input.Key.Enter && primary != null && e.OriginalSource is not Button) { e.Handled = true; primary(); }
         };
 
         var body = new StackPanel();

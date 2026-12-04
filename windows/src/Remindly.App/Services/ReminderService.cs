@@ -18,6 +18,8 @@ public sealed class ReminderService
     private readonly List<Window> _open = new();
     private bool _startupPending;
     private long _startupRelease;
+    /// <summary>The moment this program started: only reminders due by then are the start-up backlog.</summary>
+    private long _startupCutoff;
 
     public ReminderService()
     {
@@ -33,6 +35,7 @@ public sealed class ReminderService
         {
             var st = AppState.Current;
             _startupPending = true;
+            _startupCutoff = st.Now;
             _startupRelease = StartupAlerts.ReleaseAt(st.Now, st.Settings.StartupDelayMinutes);
             Log.Info($"Windows start: reminders wait until {Clock.FormatDayTime(_startupRelease)} ({StartupAlerts.NormalizeMode(st.Settings.StartupPopupMode)}, popups {(st.Settings.StartupPopups ? "on" : "off")})");
         }
@@ -66,10 +69,14 @@ public sealed class ReminderService
             if (muted.Count > 0) { state.MarkFired(muted); Log.Info($"Alerts off on the phone for: {string.Join(", ", muted)}"); }
             if (_startupPending)
             {
-                // Still in the wait after sign-in: nothing is marked fired yet, so everything due is shown together after it.
-                if (state.Now < _startupRelease) { App.Tray?.SetTooltip(Reminders.NextFire(state.Data, state.Now)); return; }
-                _startupPending = false;
-                if (due.Count > 0) { ShowStartup(due); App.Tray?.SetTooltip(Reminders.NextFire(state.Data, state.Now)); return; }
+                // The backlog: reminders that were already due when Windows started. During the wait it is held back
+                // (not marked fired); reminders that come due after the start go through the normal path at once.
+                (var backlog, due) = StartupAlerts.SplitBacklog(due, _startupCutoff);
+                if (state.Now >= _startupRelease)
+                {
+                    _startupPending = false;
+                    if (backlog.Count > 0) ShowStartup(backlog);
+                }
             }
             if (due.Count > 0)
             {
@@ -120,6 +127,21 @@ public sealed class ReminderService
         if (summary)
             ShowSummary(new[] { Sample(1, "Sample: review the weekly report"), Sample(2, "Sample: call the bank"), Sample(3, "Sample: buy groceries") });
         else Show(Sample(1, "Sample: review the weekly report"));
+    }
+
+    /// <summary>
+    /// The summary card's Show all: opens popups for as many of <paramref name="alerts"/> as there is room for and
+    /// returns the ones it opened. The rest are left to the caller (the card keeps them).
+    /// </summary>
+    public List<DueAlert> ShowWhatFits(IReadOnlyList<DueAlert> alerts, Window? excluding = null)
+    {
+        // Room among the other cards. When everything fits, the asking card closes and its place is used too;
+        // when it does not, the card stays open with the rest, so it keeps one place for itself.
+        int room = Math.Max(0, MaxOpenAlerts - _open.Count(w => w != excluding));
+        int take = alerts.Count <= room ? alerts.Count : Math.Max(0, room - (excluding != null ? 1 : 0));
+        var shown = alerts.Take(take).ToList();
+        foreach (var a in shown) Show(a);
+        return shown;
     }
 
     private double UsedBelow() => _open.OfType<IStackedAlert>().Sum(w => w.StackHeight);

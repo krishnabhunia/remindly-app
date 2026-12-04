@@ -70,6 +70,16 @@ public static class StartupAlerts
     /// <summary>The tray text for reminders that waited at start-up, e.g. "3 reminders due".</summary>
     public static string DueCountText(int count) => count == 1 ? "1 reminder due" : $"{count} reminders due";
 
+    /// <summary>
+    /// Splits what is due during the wait after a Windows start: the backlog (due by the time the program started),
+    /// which follows the start-up settings, and reminders that came due after the start, which pop up as usual.
+    /// </summary>
+    public static (List<DueAlert> Backlog, List<DueAlert> Later) SplitBacklog(IEnumerable<DueAlert> due, long startedAt)
+    {
+        var all = due.ToList();
+        return (all.Where(a => a.FireAt <= startedAt).ToList(), all.Where(a => a.FireAt > startedAt).ToList());
+    }
+
     /// <summary>When the start-up round may show something: <paramref name="startedAt"/> plus the chosen wait.</summary>
     public static long ReleaseAt(long startedAt, int delayMinutes) => startedAt + NormalizeDelay(delayMinutes) * 60_000L;
 }
