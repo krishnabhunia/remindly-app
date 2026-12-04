@@ -87,7 +87,7 @@ public partial class App : Application
             Tray!.Balloon("Remindly updated", $"You are now on version {UpdateService.CurrentDisplayVersion}.");
         }
 
-        Reminders!.Start();
+        Reminders!.Start(windowsStart: _opts.WindowsStart && !IsSmokeTest);
         Updates!.Start();
         if (_opts.CloudSetup) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Main.OpenAccountSetup(checkNow: true));
     }
@@ -121,6 +121,7 @@ public partial class App : Application
 
     public void ShowMain()
     {
+        Tray?.SetWaiting(0);
         var w = Main;
         if (!w.IsVisible) w.Show();
         if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;

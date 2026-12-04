@@ -12,17 +12,17 @@ namespace Remindly.App.Views;
 /// The reminder card that pops up bottom-right (Android: the notification / full-screen alarm).
 /// Ring and Alarm types keep sounding until an action is taken (max 2 minutes).
 /// </summary>
-public sealed class AlertWindow : Window
+public sealed class AlertWindow : Window, IStackedAlert
 {
     private readonly DueAlert _alert;
     private SoundPlayer? _player;
     private readonly DispatcherTimer _ringStop = new() { Interval = TimeSpan.FromMinutes(2) };
 
-    public AlertWindow(DueAlert alert, int slot)
+    public AlertWindow(DueAlert alert, double usedBelow)
     {
         _alert = alert;
         Title = "Remindly reminder";
-        Width = 380;
+        Width = 400;
         SizeToContent = SizeToContent.Height;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -37,19 +37,23 @@ public sealed class AlertWindow : Window
         int snooze = state.Phone.SnoozeMinutes;
         var kindLabel = alert.Kind switch { AlertKind.CALL => "📞 Call-back", AlertKind.SHOPPING_DAY => "🛒 Shopping day", _ => "⏰ Reminder" };
 
-        var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+        // The actions, split into the "do it" group (left in layout B) and the "look / leave" group (right in layout B).
+        var main = new List<Button>();
+        var side = new List<Button>();
+        Action? primary = null;
         switch (alert.Kind)
         {
             case AlertKind.ITEM:
-                buttons.Children.Add(Ui.Primary("✓ Done", () => Act(() =>
+                primary = () => Act(() =>
                 {
                     if (state.Item(alert.RecordId) is Item i && !i.Done) App.Current.Main.Snack(state.Complete(i));
-                })));
-                buttons.Children.Add(Ui.Btn($"Snooze {snooze} min", () => Act(() =>
+                });
+                main.Add(Ui.Primary("✓ Done", primary));
+                main.Add(Ui.Btn($"Snooze {snooze} min", () => Act(() =>
                 {
                     if (state.Item(alert.RecordId) is Item i) state.Snooze(i, snooze);
                 })));
-                buttons.Children.Add(Ui.Btn("Open", () => Act(() =>
+                side.Add(Ui.Btn("Open", () => Act(() =>
                 {
                     if (state.Item(alert.RecordId) is Item i) App.Current.Main.OpenItem(i);
                 })));
@@ -58,82 +62,76 @@ public sealed class AlertWindow : Window
                 var call = state.LiveCalls().FirstOrDefault(c => c.Id == alert.RecordId);
                 if (call != null)
                 {
-                    buttons.Children.Add(Ui.Primary("📞 Call", () => Act(() => InstallInfo.OpenUrl("tel:" + CallText.NormalizePhone(call.Number)))));
-                    buttons.Children.Add(Ui.Btn("WhatsApp", () => Act(() => InstallInfo.OpenUrl(CallText.WhatsAppUrl(call.Number, call.Message)))));
+                    primary = () => Act(() => InstallInfo.OpenUrl("tel:" + CallText.NormalizePhone(call.Number)));
+                    main.Add(Ui.Primary("📞 Call", primary));
+                    main.Add(Ui.Btn("WhatsApp", () => Act(() => InstallInfo.OpenUrl(CallText.WhatsAppUrl(call.Number, call.Message)))));
                     // Like the item buttons above: act on the record as it is NOW, never on the copy taken when
                     // the alert opened. A call that was set aside or deleted meanwhile is not written back.
-                    buttons.Children.Add(Ui.Btn("✓ Done", () => Act(() =>
+                    main.Add(Ui.Btn("✓ Done", () => Act(() =>
                     {
                         if (state.LiveCalls().FirstOrDefault(c => c.Id == alert.RecordId) is CallReminder now && !now.Done)
                             App.Current.Main.Snack(state.CompleteCall(now));
                     })));
-                    buttons.Children.Add(Ui.Btn($"Snooze {snooze} min", () => Act(() =>
+                    main.Add(Ui.Btn($"Snooze {snooze} min", () => Act(() =>
                     {
                         if (state.LiveCalls().FirstOrDefault(c => c.Id == alert.RecordId) is CallReminder now) state.SnoozeCall(now, snooze);
                     })));
                 }
                 break;
             case AlertKind.SHOPPING_DAY:
-                buttons.Children.Add(Ui.Primary("Open list", () => Act(() => App.Current.Main.OpenList(alert.RecordId))));
+                primary = () => Act(() => App.Current.Main.OpenList(alert.RecordId));
+                main.Add(Ui.Primary("Open list", primary));
                 break;
         }
+        // Dismiss (approved SP1): closes the card like ✕ does. The reminder is not marked done and stays in the app.
+        var dismiss = Ui.Btn("Dismiss", () => Act(() => { }), "Close this reminder. It is not marked done.");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(dismiss, "alert-dismiss");
+        side.Add(dismiss);
 
-        var close = Ui.IconBtn("✕", () => Act(() => { }), "Dismiss");
-        close.HorizontalAlignment = HorizontalAlignment.Right;
-        close.VerticalAlignment = VerticalAlignment.Top;
+        var layout = PopupLayouts.Normalize(state.Settings.PopupLayout);
+        var buttons = AlertParts.Actions(layout, main, side);
+
+        var close = AlertParts.CloseButton(() => Act(() => { }));
+
+        // Keyboard (both layouts; layout B says so on the card): Esc dismisses, Enter runs the main action.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Act(() => { }); }
+            // Enter on a focused button (Snooze, Open, Dismiss…) presses that button, not the main action.
+            else if (e.Key == System.Windows.Input.Key.Enter && primary != null && e.OriginalSource is not Button) { e.Handled = true; primary(); }
+        };
 
         var body = new StackPanel();
         body.Children.Add(Ui.Columns("*,Auto", Ui.Text(kindLabel, 12, FontWeights.SemiBold, Ui.Res("AccentInkBrush")), close));
         // Profiles (design D3, 3.6): once a second profile exists every reminder card names its profile — "W Work · second.id@gmail.com".
-        if (ProfileHub.ShowsIdentity)
+        if (AlertParts.Identity() is UIElement identity)
         {
-            var me = ProfileHub.Me;
-            var line = Ui.Text(Profiles.IdentityLine(me), 12.5, FontWeights.SemiBold, wrap: false);
-            var identity = Ui.Row(ProfileUi.Dot(me, 18), line);
-            identity.Margin = new Thickness(0, 0, 0, 6);
-            System.Windows.Automation.AutomationProperties.SetAutomationId(identity, "alert-profile");
-            System.Windows.Automation.AutomationProperties.SetName(identity, "Profile " + Profiles.IdentityLine(me));
             body.Children.Add(identity);
-            Title = $"Remindly reminder — {me.Name}";
+            Title = $"Remindly reminder — {ProfileHub.Me.Name}";
         }
         body.Children.Add(Ui.Text(alert.Title, 17, FontWeights.SemiBold));
         if (!string.IsNullOrWhiteSpace(alert.Body)) body.Children.Add(Ui.Sub(alert.Body));
         body.Children.Add(Ui.Sub("Due " + Clock.FormatDayTime(alert.FireAt)));
         body.Children.Add(buttons);
-
-        Content = new Border
+        if (layout == PopupLayouts.Split)
         {
-            Background = Ui.Res("CardBrush"),
-            BorderBrush = Ui.Res("AccentBrush"),
-            BorderThickness = new Thickness(2),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(16, 10, 12, 14),
-            Margin = new Thickness(8),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Opacity = 0.25 },
-            Child = body,
-        };
+            var keys = Ui.Text("Esc = Dismiss · Enter = " + (alert.Kind == AlertKind.CALL ? "Call" : alert.Kind == AlertKind.SHOPPING_DAY ? "Open list" : "Done"),
+                11.5, color: Ui.Res("InkSubtleBrush"));
+            keys.HorizontalAlignment = HorizontalAlignment.Right;
+            keys.Margin = new Thickness(0, 6, 0, 0);
+            body.Children.Add(keys);
+        }
 
-        Loaded += (_, _) => { PlaceAt(slot); StartSound(); };
+        Content = AlertParts.Frame(body);
+
+        Loaded += (_, _) => { PlaceAt(usedBelow); StartSound(); };
         Closed += (_, _) => StopSound();
         _ringStop.Tick += (_, _) => StopSound();
     }
 
-    /// <summary>
-    /// Stacks the cards upwards from the bottom-right corner of the work area. Each open profile is its own program,
-    /// so each gets its own column (the first on the right, the next to its left) and two profiles never cover each other.
-    /// </summary>
-    public void PlaceAt(int slot)
-    {
-        var wa = SystemParameters.WorkArea;
-        UpdateLayout();
-        double h = ActualHeight > 0 ? ActualHeight : 190;
-        // The column is the profile's fixed place in the list of profiles (not among the open ones), so opening or
-        // closing another profile never moves a column onto a card that is showing. On a screen too narrow for that
-        // many columns they move closer together, so no two profiles ever share one spot.
-        var (column, columns) = ProfileHub.AlertColumns();
-        Left = Profiles.AlertLeft(wa.Left, wa.Right, Width, column, columns);
-        Top = Math.Max(wa.Top, wa.Bottom - (h + 4) * (slot + 1) - 8);
-    }
+    public double StackHeight { get { UpdateLayout(); return (ActualHeight > 0 ? ActualHeight : 190) + 4; } }
+
+    public void PlaceAt(double usedBelow) => AlertParts.Place(this, usedBelow, 190);
 
     private void Act(Action a)
     {

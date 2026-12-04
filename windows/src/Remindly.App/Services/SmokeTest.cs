@@ -115,6 +115,24 @@ public static class SmokeTest
         await ShowAndCapture(() => ProductEditor.OpenFor(state.Products.First()), "editor-product");
         var alert = new AlertWindow(new DueAlert(AlertKind.ITEM, gym.Id, state.Now, "Gym", "Tasks · leg day", "smoke", Ring: true), 0);
         alert.Show(); await Idle(); Capture(alert, "alert-card"); alert.Close();
+        // Approved design SP1: Dismiss + 32 px ✕ in both popup layouts, and the Windows start-up summary card.
+        Check(HasId(alert, "alert-dismiss") && HasId(alert, "alert-close"), "popup layout B: Dismiss and the large close button");
+        var layoutBefore = state.Settings.PopupLayout;
+        state.UpdateSettingsQuiet(x => x with { PopupLayout = PopupLayouts.Row });
+        var rowCard = new AlertWindow(new DueAlert(AlertKind.ITEM, gym.Id, state.Now, "Gym", "Tasks · leg day", "smoke-row", Ring: false), 0);
+        rowCard.Show(); await Idle(); Capture(rowCard, "alert-card-layout-a");
+        Check(HasId(rowCard, "alert-dismiss") && HasId(rowCard, "alert-close"), "popup layout A: Dismiss and the large close button");
+        rowCard.Close();
+        state.UpdateSettingsQuiet(x => x with { PopupLayout = layoutBefore });
+        var summary = new AlertSummaryWindow(new[]
+        {
+            new DueAlert(AlertKind.ITEM, gym.Id, state.Now, "Gym", "Tasks · leg day", "smoke-s1", false),
+            new DueAlert(AlertKind.ITEM, -2, state.Now, "Review codes", "Work TA", "smoke-s2", false),
+            new DueAlert(AlertKind.ITEM, -3, state.Now, "Simulation data", "Work TA", "smoke-s3", false),
+        }, 0);
+        summary.Show(); await Idle(); Capture(summary, "alert-startup-summary");
+        Check(HasId(summary, "alert-dismiss-all") && HasId(summary, "alert-close"), "start-up summary card: Dismiss all and close");
+        summary.Close();
         Check(Reminders.Due(state.Data, state.Now, new HashSet<string>()).Count >= 1, "due alerts computed");
         Check(File.Exists(AppPaths.DataFile), "data saved");
 
@@ -242,6 +260,14 @@ public static class SmokeTest
         return null;
     }
     private static async Task Idle() { await Task.Delay(250); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); }
+    private static bool HasId(DependencyObject root, string id)
+    {
+        if (root is FrameworkElement fe && System.Windows.Automation.AutomationProperties.GetAutomationId(fe) == id) return true;
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            if (HasId(child, id)) return true;
+        return false;
+    }
+
     private static void Check(bool ok, string what) { Report.Add((ok ? "ok   " : "FAIL ") + what); if (!ok) _failures++; }
     private static void Capture(Window window, string name)
     {

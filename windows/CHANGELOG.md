@@ -4,6 +4,22 @@ Each `## X.Y.Z` section is built into the app (ⓘ Info → What's new) and beco
 feed for that version. Write the section for the version a PR releases (beta builds of it show the same
 section). Versions 2.12.0 to 2.17.0 shipped without a section here; their notes are on GitHub Releases.
 
+## 2.29.0 — Reminder popups you control at Windows start-up (04-Dec-2026)
+
+### New
+- **Dismiss on every reminder card**, and a larger ✕ (32 px) that turns red under the mouse. Dismiss closes the
+  card; the reminder is not marked done and stays in the app.
+- **Two popup layouts** in Settings → Reminder popups: **A** puts Done · Snooze · Open · Dismiss in one row;
+  **B** (default) puts Done and Snooze on the left, Open and Dismiss on the right, with Esc = Dismiss and
+  Enter = Done. **Show a sample popup** and **Show a sample summary card** preview them without changing data.
+- **At Windows startup**: turn start-up popups on or off, and choose how the reminders already due are shown:
+  **Each popup** (most at once: 1, 3 or 5; the rest go on a "+N more" card), **One summary card** (default:
+  Done per reminder, Show all, Snooze all, Dismiss all) or **Tray badge only**. **Wait after sign-in**: right
+  away, 1 (default), 2 or 5 minutes. With popups off, the tray says "3 reminders due" until you open Remindly.
+
+### Unchanged
+- Reminders that come due while the PC is running still pop up as before. These settings stay on this PC.
+
 ## 2.28.0 — Choose the browser for Google sign-in (03-Dec-2026)
 
 ### New

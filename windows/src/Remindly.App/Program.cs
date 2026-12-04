@@ -19,6 +19,10 @@ public sealed class StartOptions
     public string? Profile { get; private set; }
     /// <summary>The Windows Run entry: start every profile marked "Start with Windows", hidden in the notification area.</summary>
     public bool Autostart { get; private set; }
+    /// <summary>Another profile's Windows start-up launched this one (<c>--startup</c>).</summary>
+    public bool StartupLaunch { get; private set; }
+    /// <summary>This start comes from Windows starting: the "At Windows startup" reminder settings apply to its first round.</summary>
+    public bool WindowsStart => Autostart || StartupLaunch;
     /// <summary>A new profile opened for a Google ID that is already signed in: go straight to the account check.</summary>
     public bool CloudSetup { get; private set; }
     /// <summary>The hand-over that removes a profile from its own window: wait for that window to close, remove it, open the default.</summary>
@@ -42,6 +46,7 @@ public sealed class StartOptions
                 case "--data-dir": if (i + 1 < args.Length) o.DataDir = args[++i]; break;
                 case "--profile": if (i + 1 < args.Length) o.Profile = args[++i]; break;
                 case "--autostart": o.Autostart = true; break;
+                case "--startup": o.StartupLaunch = true; break;
                 case "--cloud-setup": o.CloudSetup = true; break;
                 case "--finish-remove": if (i + 1 < args.Length) o.FinishRemove = args[++i].Trim().ToLowerInvariant(); break;
                 case "--new-default": if (i + 1 < args.Length) o.NewDefault = args[++i].Trim().ToLowerInvariant(); break;
@@ -167,7 +172,7 @@ public static class Program
         {
             // Windows start-up: every marked profile, hidden in the notification area.
             var ids = Profiles.AutostartIds(list);
-            foreach (var id in ids.Where(i => i != plainId)) ProfileHub.Launch(id, tray: true);
+            foreach (var id in ids.Where(i => i != plainId)) ProfileHub.Launch(id, tray: true, windowsStart: true);
             if (!ids.Contains(plainId)) return 0;
             profileId = plainId;
             opts.SetTray(true);
