@@ -1,9 +1,9 @@
 {
-  "versionCode": 228009999,
-  "versionName": "2.28.0",
-  "apk": "Remindly_2.28.0.apk",
-  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.28.0/Remindly_2.28.0.apk",
-  "sha256": "b08e548e2b208e9995eb2f0beb99855e1d4dcc597d0720b11accc2ec923c1320",
+  "versionCode": 229009999,
+  "versionName": "2.29.0",
+  "apk": "Remindly_2.29.0.apk",
+  "apkUrl": "https://github.com/krishnabhunia/remindly-app/releases/download/v2.29.0/Remindly_2.29.0.apk",
+  "sha256": "6c13fe6cfbec5672f3fbd931c426cd34fda185878d8e8a8e4d818b16bfdb5d2a",
   "sizeBytes": 16705697,
-  "notes": "New\n\u2022 Open Google sign-in in\u2026 The account window lists the browsers on this PC (the Windows default first) and Other program\u2026 for any other browser. Nothing opens until you press Open sign-in.\n\u2022 Copy sign-in link. Copies Remindly's own sign-in link, which works in any browser on this PC while the countdown runs. Copy it from Remindly, not from the browser's address bar.\n\u2022 Remembered per profile. Tick \"Use this browser \u2026 from now on\"; next time that profile opens sign-in in it directly. Change it in Settings \u2192 Account & Sync \u2192 Sign-in browser.\n\u2026"
+  "notes": "New\n\u2022 Dismiss on every reminder card, and a larger \u2715 (32 px) that turns red under the mouse. Dismiss closes the card; the reminder is not marked done and stays in the app.\n\u2022 Two popup layouts in Settings \u2192 Reminder popups: A puts Done \u00b7 Snooze \u00b7 Open \u00b7 Dismiss in one row; B (default) puts Done and Snooze on the left, Open and Dismiss on the right, with Esc = Dismiss and Enter = Done. Show a sample popup and Show a sample summary card preview them without changing data.\n\u2026"
 }
